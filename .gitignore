@@ -1,0 +1,16 @@
+node_modules/
+.vercel/
+.tanstack/
+dist/
+coverage/
+.env
+.env.*
+!.env.example
+*.log
+.grok/*
+!.grok/app-env.json
+AGENTS.md
+.node_modules.lock
+screenshots/
+__pycache__/
+*.py[cod]

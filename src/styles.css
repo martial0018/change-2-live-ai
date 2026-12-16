@@ -1,0 +1,242 @@
+@import "@fontsource/roboto/latin-400.css";
+@import "@fontsource/roboto/latin-500.css";
+@import "@fontsource/roboto/latin-600.css";
+@import "@fontsource/roboto/latin-700.css";
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "IBM Plex Sans", "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+
+  --color-desk: #0b1016;
+  --color-panel: #121922;
+  --color-raised: #1a2430;
+  --color-line: #2a3848;
+  --color-ink: #d5dee8;
+  --color-mute: #8b9aab;
+  --color-faint: #5c6d80;
+  --color-up: #2fbf7a;
+  --color-down: #e2544a;
+  --color-link: #258ad3;
+  --color-on-up: #062117;
+  --color-on-down: #2a0c0a;
+  --color-accent: #3d8fd6;
+  --color-on-accent: #061018;
+  --color-quote-up: #287dcc;
+  --color-quote-down: #bd2429;
+  --color-chart: #0d131b;
+  --color-grid: #1a2432;
+  --color-axis: #101820;
+  --color-phone-menu-icon: #544c4a;
+  --color-phone-menu-divider: #e8e8e8;
+  --color-fbs-real-badge: #00ae3b;
+  --color-fbs-funds-action: #26914b;
+  --color-fbs-funds-icon: #d1d1d1;
+  --color-fbs-funds-error: #df3734;
+  --color-fbs-funds-success: #279149;
+  --color-fbs-funds-muted: #777777;
+
+  --text-tick: 0.6875rem;
+  --text-tick--line-height: 1.25;
+  --text-data: 0.75rem;
+  --text-data--line-height: 1.35;
+  --text-ui: 0.8125rem;
+  --spacing-safe: env(safe-area-inset-bottom, 0px);
+}
+
+@layer base {
+  html,
+  body {
+    height: 100%;
+  }
+
+  body {
+    margin: 0;
+    background: var(--color-desk);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+  }
+
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+
+  input,
+  select,
+  textarea {
+    font: inherit;
+    color: inherit;
+    background: transparent;
+  }
+
+  select option {
+    background: var(--color-panel);
+    color: var(--color-ink);
+  }
+}
+
+@layer components {
+  .overlay {
+    background: color-mix(in srgb, #0b1016 62%, transparent);
+  }
+
+  .dialog-card {
+    max-height: calc(100dvh - 1.5rem);
+  }
+
+  .scroll-thin {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-line) transparent;
+  }
+
+  .flash-up {
+    animation: quote-up 320ms ease-out;
+  }
+
+  .flash-down {
+    animation: quote-down 320ms ease-out;
+  }
+
+  [data-separator] {
+    background: var(--color-line);
+  }
+
+  [data-separator]:hover {
+    background: var(--color-accent);
+  }
+}
+
+@keyframes quote-up {
+  from {
+    background: var(--color-up);
+    color: var(--color-on-up);
+  }
+  to {
+    background: transparent;
+  }
+}
+
+@keyframes quote-down {
+  from {
+    background: var(--color-down);
+    color: var(--color-on-down);
+  }
+  to {
+    background: transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flash-up,
+  .flash-down {
+    animation: none;
+  }
+}
+
+/* MetaTrader 5 Android light skin. Scoped so the desktop desk stays dark. */
+.mt5-phone {
+  --color-desk: #ffffff;
+  --color-panel: #ffffff;
+  --color-raised: #f3f5f7;
+  --color-line: #e4e4e4;
+  --color-ink: #1a1a1a;
+  --color-mute: #8d8d8d;
+  --color-faint: #a3a3a3;
+  --color-up: #2e7d32;
+  --color-down: #e53935;
+  --color-on-up: #ffffff;
+  --color-on-down: #ffffff;
+  --color-accent: #1e88e5;
+  --color-on-accent: #ffffff;
+  --color-chart: #ffffff;
+  --color-grid: #eceff1;
+  --color-axis: #fafafa;
+  background: var(--color-desk);
+  color: var(--color-ink);
+  font-family: Roboto, "Arial", sans-serif;
+}
+
+.mt5-history {
+  --color-desk: #ffffff;
+  --color-panel: #ffffff;
+  --color-raised: #f7f7f7;
+  --color-line: #e5e5e5;
+  --color-ink: #171717;
+  --color-mute: #888888;
+  --color-faint: #bdbdbd;
+  --color-down: #e53935;
+  --color-up: #42a5f5;
+  --color-accent: #348be3;
+  --color-on-accent: #ffffff;
+  background: #ffffff;
+  color: #171717;
+}
+
+.fbs-phone {
+  --color-desk: #ffffff;
+  --color-panel: #ffffff;
+  --color-raised: #f4f4f4;
+  --color-line: #eeeeee;
+  --color-ink: #1b1e1c;
+  --color-mute: #7d837f;
+  --color-faint: #a0a5a1;
+  --color-up: #19894b;
+  --color-down: #d34b46;
+  --color-on-up: #ffffff;
+  --color-on-down: #ffffff;
+  --color-accent: #19894b;
+  --color-on-accent: #ffffff;
+  --color-quote-up: #19894b;
+  --color-quote-down: #d34b46;
+  --color-chart: #ffffff;
+  --color-grid: #edf0ed;
+  --color-axis: #f7f8f7;
+  background: var(--color-desk);
+  color: var(--color-ink);
+  font-family: Roboto, "Arial", sans-serif;
+}
+
+.fbs-safe-top {
+  padding-top: max(0.75rem, env(safe-area-inset-top, 0px));
+}
+
+.fbs-more {
+  --color-link: #1084ff;
+}
+
+.fbs-quote-prices {
+  grid-template-columns: 1.5rem minmax(0, 1fr);
+  column-gap: 0.5rem;
+}
+
+.fbs-trade-scroll {
+  scrollbar-width: none;
+}
+
+.fbs-trade-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.fbs-funds-scroll {
+  scrollbar-width: none;
+}
+
+.fbs-funds-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+@media (min-width: 48rem) {
+  .fbs-phone {
+    height: calc(100dvh - 2.5rem);
+  }
+}
+
+.mt5-scrim {
+  background: color-mix(in srgb, #0b1016 46%, transparent);
+}
+
+.mt5-menu-scrim {
+  background-color: rgb(0 0 0 / 60%);
+}
+
