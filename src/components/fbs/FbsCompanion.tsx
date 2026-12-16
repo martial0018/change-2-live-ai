@@ -196,7 +196,7 @@ export function FbsCompanion() {
   return (
     <div className="min-h-dvh bg-desk md:py-5">
       <div className="fbs-phone relative mx-auto flex h-dvh max-w-md flex-col overflow-hidden bg-desk text-ink shadow-xl md:rounded-xl">
-        <MarketRuntime />
+        <MarketRuntime source="fbs" />
         <header
           className={`shrink-0 px-4 ${
             tab === "more"

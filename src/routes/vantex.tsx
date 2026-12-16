@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { AppAccountGate } from "@/components/auth/AppAccountGate";
 import { VantexBot } from "@/components/vantex/VantexBot";
 
 export const Route = createFileRoute("/vantex")({
@@ -9,5 +10,9 @@ export const Route = createFileRoute("/vantex")({
 });
 
 function VantexPage() {
-  return <VantexBot />;
+  return (
+    <AppAccountGate returnTo="/vantex">
+      <VantexBot />
+    </AppAccountGate>
+  );
 }

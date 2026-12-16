@@ -61,7 +61,7 @@ export function Terminal({ phonePreview = false }: { phonePreview?: boolean }) {
         phonePreview ? "mx-auto w-full max-w-[430px] border-x border-line" : ""
       }`}
     >
-      <MarketRuntime />
+      <MarketRuntime source="meridian" />
       {!phonePreview ? <MenuBar /> : null}
       {!phonePreview ? <ToolBar /> : null}
       {toast && !phonePreview ? (

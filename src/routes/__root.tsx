@@ -1,5 +1,6 @@
 import { createRootRoute, HeadContent, Outlet, Scripts } from "@tanstack/react-router";
 import { AuthProvider } from "@/lib/auth/provider";
+import { SignedIn, UserButton } from "@/lib/auth/gates";
 import { PreviewHostBridge } from "@/components/preview-host-bridge";
 import appCss from "../styles.css?url";
 
@@ -39,6 +40,16 @@ export const Route = createRootRoute({
       <body>
         <PreviewHostBridge />
         <AuthProvider>
+          <SignedIn>
+            <details className="fixed right-3 top-3 z-50 text-ink">
+              <summary className="cursor-pointer rounded border border-line bg-panel px-3 py-2 text-data shadow-lg">
+                Account
+              </summary>
+              <div className="mt-1 rounded border border-line bg-panel p-3 shadow-lg">
+                <UserButton />
+              </div>
+            </details>
+          </SignedIn>
           <Outlet />
         </AuthProvider>
         <Scripts />

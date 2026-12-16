@@ -112,7 +112,9 @@ export function UserButton() {
           {label.charAt(0).toUpperCase()}
         </span>
       )}
-      <span className="text-sm font-medium">{label}</span>
+      <span className="max-w-40 truncate text-sm font-medium" title={label}>
+        {label}
+      </span>
       {authEnabled && !gateSession && (
         <button
           type="button"

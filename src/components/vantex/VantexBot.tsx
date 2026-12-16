@@ -530,7 +530,7 @@ export function VantexBot() {
 
   return (
     <div className="min-h-dvh bg-desk text-ink">
-      <MarketRuntime />
+      <MarketRuntime source="vantex" />
       <div className="mx-auto max-w-6xl px-4 pb-8 pt-4 md:px-8 md:pt-6">
         <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4">
           <div className="flex items-center gap-3">

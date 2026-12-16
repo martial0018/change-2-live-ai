@@ -1,8 +1,19 @@
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
+import { authEnabled } from "@/lib/auth/client";
 import { market } from "@/lib/terminal/engine";
+import {
+  loadSharedPaperAccount,
+  saveSharedPaperAccount,
+} from "@/lib/terminal/shared-account.functions";
+import {
+  selectSharedPaperAccount,
+  type SharedPaperAccount,
+} from "@/lib/terminal/shared-account";
 import { SYMBOLS } from "@/lib/terminal/symbols";
 import { TERMINAL_STORAGE_KEY, useTerminal } from "@/lib/terminal/store";
 import type { Quote } from "@/lib/terminal/types";
+
+type MarketRuntimeSource = "meridian" | "fbs" | "vantex";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -86,7 +97,11 @@ function parseLiveQuotesPayload(payload: unknown): {
   };
 }
 
-export function MarketRuntime() {
+export function MarketRuntime({ source = "meridian" }: { source?: MarketRuntimeSource }) {
+  const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  const syncNoticeRef = useRef<string | null>(null);
+  const hydrated = useTerminal((state) => state.hydrated);
+
   useEffect(() => {
     const syncPersistedState = (event: StorageEvent) => {
       if (event.key === TERMINAL_STORAGE_KEY) {
@@ -96,6 +111,186 @@ export function MarketRuntime() {
     window.addEventListener("storage", syncPersistedState);
     return () => window.removeEventListener("storage", syncPersistedState);
   }, []);
+
+  useEffect(() => {
+    if (!hydrated || !authEnabled) return;
+
+    let disposed = false;
+    let revision = 0;
+    let initialized = false;
+    let applyingRemote = false;
+    let saving = false;
+    let polling = false;
+    let retryDelay = 1500;
+    let saveTimer: number | null = null;
+    let noticeTimer: number | null = null;
+    let unsubscribe: (() => void) | null = null;
+    let pendingSnapshot: SharedPaperAccount | null = null;
+    let lastSavedSnapshot = "";
+
+    const showNotice = (message: string | null, dismissAfter?: number) => {
+      if (noticeTimer !== null) window.clearTimeout(noticeTimer);
+      noticeTimer = null;
+      syncNoticeRef.current = message;
+      setSyncNotice(message);
+      if (message && dismissAfter !== undefined) {
+        noticeTimer = window.setTimeout(() => {
+          syncNoticeRef.current = null;
+          setSyncNotice(null);
+        }, dismissAfter);
+      }
+    };
+
+    const captureSnapshot = () => selectSharedPaperAccount(useTerminal.getState());
+
+    const applyRemote = (account: SharedPaperAccount, nextRevision: number) => {
+      if (saveTimer !== null) window.clearTimeout(saveTimer);
+      saveTimer = null;
+      pendingSnapshot = null;
+      applyingRemote = true;
+      useTerminal.setState(account);
+      market.seedFromOpenPositions(account.positions);
+      applyingRemote = false;
+      revision = nextRevision;
+      lastSavedSnapshot = JSON.stringify(account);
+      initialized = true;
+    };
+
+    const scheduleSave = (delay = 350) => {
+      if (saveTimer !== null) window.clearTimeout(saveTimer);
+      saveTimer = window.setTimeout(() => {
+        saveTimer = null;
+        void savePendingSnapshot();
+      }, delay);
+    };
+
+    const savePendingSnapshot = async () => {
+      if (disposed || !initialized || saving || !pendingSnapshot) return;
+      const account = pendingSnapshot;
+      pendingSnapshot = null;
+      const fingerprint = JSON.stringify(account);
+      saving = true;
+      try {
+        const result = await saveSharedPaperAccount({
+          data: { expectedRevision: revision, account },
+        });
+        if (disposed) return;
+        if (result.status === "conflict") {
+          applyRemote(result.account, result.revision);
+          showNotice("Another app updated the paper account. Its latest state was loaded.", 5000);
+          return;
+        }
+        revision = result.revision;
+        lastSavedSnapshot = fingerprint;
+        retryDelay = 1500;
+        const current = captureSnapshot();
+        if (JSON.stringify(current) !== lastSavedSnapshot) {
+          pendingSnapshot = current;
+          scheduleSave();
+        }
+      } catch (error) {
+        if (disposed) return;
+        if (!pendingSnapshot) pendingSnapshot = account;
+        const message = error instanceof Error ? error.message : "Unable to save the shared account.";
+        showNotice(`Account sync failed: ${message}`);
+        scheduleSave(retryDelay);
+        retryDelay = Math.min(retryDelay * 2, 15_000);
+      } finally {
+        saving = false;
+      }
+    };
+
+    const attachStoreSubscription = () => {
+      if (unsubscribe || !initialized) return;
+      unsubscribe = useTerminal.subscribe((state) => {
+        if (disposed || applyingRemote || !initialized) return;
+        const account = selectSharedPaperAccount(state);
+        const fingerprint = JSON.stringify(account);
+        if (fingerprint === lastSavedSnapshot) {
+          pendingSnapshot = null;
+          if (saveTimer !== null) window.clearTimeout(saveTimer);
+          saveTimer = null;
+          return;
+        }
+        pendingSnapshot = account;
+        scheduleSave();
+      });
+    };
+
+    const initialize = async () => {
+      const remote = await loadSharedPaperAccount();
+      if (disposed) return;
+      if (remote) {
+        applyRemote(remote.account, remote.revision);
+        attachStoreSubscription();
+        showNotice("Shared paper account connected.", 2500);
+        return;
+      }
+      if (source !== "vantex") {
+        showNotice("Open Vantex and sign in first to share its existing paper account.");
+        return;
+      }
+      const account = captureSnapshot();
+      const result = await saveSharedPaperAccount({
+        data: { expectedRevision: 0, account },
+      });
+      if (disposed) return;
+      if (result.status === "conflict") {
+        applyRemote(result.account, result.revision);
+        showNotice("Shared paper account connected.", 2500);
+        attachStoreSubscription();
+        return;
+      }
+      revision = result.revision;
+      lastSavedSnapshot = JSON.stringify(account);
+      initialized = true;
+      attachStoreSubscription();
+      const current = captureSnapshot();
+      if (JSON.stringify(current) !== lastSavedSnapshot) {
+        pendingSnapshot = current;
+        scheduleSave();
+      }
+      showNotice("Vantex paper account is now shared across the apps.", 4500);
+    };
+
+    const refresh = async () => {
+      if (disposed || polling) return;
+      polling = true;
+      try {
+        if (!initialized) {
+          await initialize();
+          return;
+        }
+        if (saving || saveTimer !== null || pendingSnapshot) return;
+        const remote = await loadSharedPaperAccount();
+        if (disposed) return;
+        if (saving || saveTimer !== null || pendingSnapshot) return;
+        if (remote && remote.revision > revision) {
+          applyRemote(remote.account, remote.revision);
+          attachStoreSubscription();
+          showNotice("Paper account updated from another app.", 2500);
+        } else if (syncNoticeRef.current?.startsWith("Account sync failed:")) {
+          showNotice(null);
+        }
+      } catch (error) {
+        if (disposed) return;
+        const message = error instanceof Error ? error.message : "Unable to load the shared account.";
+        showNotice(`Account sync failed: ${message}`);
+      } finally {
+        polling = false;
+      }
+    };
+
+    void refresh();
+    const pollTimer = window.setInterval(() => void refresh(), 2000);
+    return () => {
+      disposed = true;
+      window.clearInterval(pollTimer);
+      if (saveTimer !== null) window.clearTimeout(saveTimer);
+      if (noticeTimer !== null) window.clearTimeout(noticeTimer);
+      unsubscribe?.();
+    };
+  }, [hydrated, source]);
 
   useEffect(() => {
     let cancel = false;
@@ -166,5 +361,12 @@ export function MarketRuntime() {
     };
   }, []);
 
-  return null;
+  return syncNotice ? (
+    <div
+      role="status"
+      className="fixed bottom-4 right-4 z-50 max-w-sm rounded-md border border-line bg-panel px-3 py-2 text-data text-ink shadow-lg"
+    >
+      {syncNotice}
+    </div>
+  ) : null;
 }

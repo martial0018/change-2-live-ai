@@ -11,9 +11,11 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as FbsRouteImport } from './routes/fbs'
+import { Route as LoginRouteImport } from './routes/login'
 import { Route as VantexRouteImport } from './routes/vantex'
 import { Route as ApiHistoryRouteImport } from './routes/api.history'
 import { Route as ApiQuotesRouteImport } from './routes/api.quotes'
+import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiVantexAnalyzeRouteImport } from './routes/api.vantex.analyze'
 
 const IndexRoute = IndexRouteImport.update({
@@ -24,6 +26,11 @@ const IndexRoute = IndexRouteImport.update({
 const FbsRoute = FbsRouteImport.update({
   id: '/fbs',
   path: '/fbs',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LoginRoute = LoginRouteImport.update({
+  id: '/login',
+  path: '/login',
   getParentRoute: () => rootRouteImport,
 } as any)
 const VantexRoute = VantexRouteImport.update({
@@ -41,6 +48,11 @@ const ApiQuotesRoute = ApiQuotesRouteImport.update({
   path: '/api/quotes',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
+  id: '/api/auth/$',
+  path: '/api/auth/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiVantexAnalyzeRoute = ApiVantexAnalyzeRouteImport.update({
   id: '/api/vantex/analyze',
   path: '/api/vantex/analyze',
@@ -50,26 +62,32 @@ const ApiVantexAnalyzeRoute = ApiVantexAnalyzeRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/fbs': typeof FbsRoute
+  '/login': typeof LoginRoute
   '/vantex': typeof VantexRoute
   '/api/history': typeof ApiHistoryRoute
   '/api/quotes': typeof ApiQuotesRoute
+  '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/vantex/analyze': typeof ApiVantexAnalyzeRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/fbs': typeof FbsRoute
+  '/login': typeof LoginRoute
   '/vantex': typeof VantexRoute
   '/api/history': typeof ApiHistoryRoute
   '/api/quotes': typeof ApiQuotesRoute
+  '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/vantex/analyze': typeof ApiVantexAnalyzeRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/fbs': typeof FbsRoute
+  '/login': typeof LoginRoute
   '/vantex': typeof VantexRoute
   '/api/history': typeof ApiHistoryRoute
   '/api/quotes': typeof ApiQuotesRoute
+  '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/vantex/analyze': typeof ApiVantexAnalyzeRoute
 }
 export interface FileRouteTypes {
@@ -77,34 +95,42 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/fbs'
+    | '/login'
     | '/vantex'
     | '/api/history'
     | '/api/quotes'
+    | '/api/auth/$'
     | '/api/vantex/analyze'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
     | '/fbs'
+    | '/login'
     | '/vantex'
     | '/api/history'
     | '/api/quotes'
+    | '/api/auth/$'
     | '/api/vantex/analyze'
   id:
     | '__root__'
     | '/'
     | '/fbs'
+    | '/login'
     | '/vantex'
     | '/api/history'
     | '/api/quotes'
+    | '/api/auth/$'
     | '/api/vantex/analyze'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   FbsRoute: typeof FbsRoute
+  LoginRoute: typeof LoginRoute
   VantexRoute: typeof VantexRoute
   ApiHistoryRoute: typeof ApiHistoryRoute
   ApiQuotesRoute: typeof ApiQuotesRoute
+  ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiVantexAnalyzeRoute: typeof ApiVantexAnalyzeRoute
 }
 
@@ -122,6 +148,13 @@ declare module '@tanstack/react-router' {
       path: '/fbs'
       fullPath: '/fbs'
       preLoaderRoute: typeof FbsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/login': {
+      id: '/login'
+      path: '/login'
+      fullPath: '/login'
+      preLoaderRoute: typeof LoginRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/vantex': {
@@ -145,6 +178,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiQuotesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/auth/$': {
+      id: '/api/auth/$'
+      path: '/api/auth/$'
+      fullPath: '/api/auth/$'
+      preLoaderRoute: typeof ApiAuthSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/vantex/analyze': {
       id: '/api/vantex/analyze'
       path: '/api/vantex/analyze'
@@ -158,9 +198,11 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   FbsRoute: FbsRoute,
+  LoginRoute: LoginRoute,
   VantexRoute: VantexRoute,
   ApiHistoryRoute: ApiHistoryRoute,
   ApiQuotesRoute: ApiQuotesRoute,
+  ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiVantexAnalyzeRoute: ApiVantexAnalyzeRoute,
 }
 export const routeTree = rootRouteImport

@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { AppAccountGate } from "@/components/auth/AppAccountGate";
 import { Terminal } from "@/components/terminal/Terminal";
 
 export const Route = createFileRoute("/")({
@@ -10,5 +11,9 @@ export const Route = createFileRoute("/")({
 
 function Home() {
   const { phone } = Route.useSearch();
-  return <Terminal phonePreview={phone} />;
+  return (
+    <AppAccountGate returnTo={phone ? "/?phone=1" : "/"}>
+      <Terminal phonePreview={phone} />
+    </AppAccountGate>
+  );
 }
