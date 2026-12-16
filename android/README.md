@@ -1,0 +1,24 @@
+# Android apps
+
+This project builds three separately installable Android wrappers around the
+deployed web app:
+
+| App | Package ID | Start page |
+| --- | --- | --- |
+| FBS Companion | `com.change2live.fbs` | `/fbs` |
+| Meridian | `com.change2live.meridian` | `/?phone=true` |
+| Vantex | `com.change2live.vantex` | `/vantex` |
+
+Each wrapper loads the HTTPS-hosted app, so an internet connection is required.
+The WebView enables JavaScript and browser storage, keeps app navigation inside
+the hosted domain, and opens other web links in the device browser.
+
+With JDK 17 and Android SDK Platform 35 plus Build Tools 35.0.0 installed, run
+from this directory:
+
+```powershell
+.\gradlew.bat :app:assembleFbsDebug :app:assembleMeridianDebug :app:assembleVantexDebug
+```
+
+Debug APKs are written to `app\build\outputs\apk\<flavor>\debug\`. They are
+debug-signed for testing and are not Play Store release packages.

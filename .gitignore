@@ -14,3 +14,8 @@ AGENTS.md
 screenshots/
 __pycache__/
 *.py[cod]
+.android-build/
+android/.gradle/
+android/local.properties
+android/**/build/
+*.apk
