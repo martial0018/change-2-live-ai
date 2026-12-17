@@ -60,35 +60,7 @@ async function updateVantexBot(
 
 export const syncSharedPaperAccount = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .handler(async ({ context }) => {
-    const stored = await readStoredAccount(context.userId);
-    if (
-      !stored ||
-      !stored.account.vantexBot.running ||
-      Date.now() - stored.account.vantexBot.lastTickAt < VANTEX_TICK_MS
-    ) {
-      return stored;
-    }
-
-    const snapshot = await getLiveQuotesSnapshot();
-    const nextAccount = advanceVantexBotTick(stored.account, snapshot);
-    if (!nextAccount) return stored;
-
-    const sql = await getSql();
-    const saved = await persistSharedPaperAccount(
-      sql,
-      context.userId,
-      stored.revision,
-      nextAccount,
-    );
-    if (saved) return { revision: saved.revision, account: nextAccount };
-
-    const latest = await readStoredAccount(context.userId);
-    if (!latest) {
-      throw new Error("The shared paper account disappeared during a bot tick.");
-    }
-    return latest;
-  });
+  .handler(async ({ context }) => syncAccountForUser(context.userId));
 
 const startBotInputSchema = z
   .object({
@@ -96,6 +68,70 @@ const startBotInputSchema = z
     volume: z.number().finite().min(0.01).max(100),
   })
   .strict();
+
+const companionAppSchema = z.enum(["fbs", "meridian"]);
+const companionCredentialSchema = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]{43}$/);
+const pairingCodeSchema = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]{43}$/);
+
+const companionInputSchema = z
+  .object({
+    app: companionAppSchema,
+    credential: companionCredentialSchema,
+  })
+  .strict();
+
+export const createCompanionPairingCode = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const sql = await getSql();
+    const { createCompanionPairingCode: createCode } = await import(
+      "./companion-pairing.server"
+    );
+    return createCode(sql, context.userId);
+  });
+
+const redeemPairingInputSchema = z
+  .object({
+    app: companionAppSchema,
+    code: pairingCodeSchema,
+  })
+  .strict();
+
+export const redeemCompanionPairingCode = createServerFn({ method: "POST" })
+  .validator((input: unknown) => redeemPairingInputSchema.parse(input))
+  .handler(async ({ data }) => {
+    const { assertSameSiteRequest } = await import("../auth/isolation.server");
+    assertSameSiteRequest();
+    const sql = await getSql();
+    const { redeemCompanionPairingCode: redeemCode } = await import(
+      "./companion-pairing.server"
+    );
+    return redeemCode(sql, data.code, data.app);
+  });
+
+export const revokeCompanionAppAccess = createServerFn({ method: "POST" })
+  .validator((input: unknown) => companionAppSchema.parse(input))
+  .middleware([authMiddleware])
+  .handler(async ({ context, data }) => {
+    const sql = await getSql();
+    const { revokeCompanionAccess } = await import("./companion-pairing.server");
+    await revokeCompanionAccess(sql, context.userId, data);
+  });
+
+export const syncCompanionPaperAccount = createServerFn({ method: "POST" })
+  .validator((input: unknown) => companionInputSchema.parse(input))
+  .handler(async ({ data }) => {
+    const { assertSameSiteRequest } = await import("../auth/isolation.server");
+    assertSameSiteRequest();
+    const sql = await getSql();
+    const { requireCompanionUserId } = await import("./companion-pairing.server");
+    const userId = await requireCompanionUserId(sql, data.credential, data.app);
+    return syncAccountForUser(userId);
+  });
 
 export const startSharedVantexBot = createServerFn({ method: "POST" })
   .validator((input: unknown) => startBotInputSchema.parse(input))
@@ -126,26 +162,73 @@ export const saveSharedPaperAccount = createServerFn({ method: "POST" })
   .validator((input: unknown) => saveInputSchema.parse(input))
   .middleware([authMiddleware])
   .handler(async ({ context, data }) => {
-    const sql = await getSql();
-    const saved = await persistSharedPaperAccount(
-      sql,
-      context.userId,
-      data.expectedRevision,
-      data.account,
-    );
-    if (saved) return { status: "saved" as const, revision: saved.revision };
-
-    const current = await sql.query<StoredAccountRow>(
-      "select revision, state from shared_paper_accounts where user_id = $1",
-      [context.userId],
-    );
-    const row = current[0];
-    if (!row) {
-      throw new Error("The shared paper account changed during save; reload and retry.");
-    }
-    return {
-      status: "conflict" as const,
-      revision: row.revision,
-      account: parseStoredAccount(row.state),
-    };
+    return saveAccountForUser(context.userId, data.expectedRevision, data.account);
   });
+
+export const saveCompanionPaperAccount = createServerFn({ method: "POST" })
+  .validator((input: unknown) =>
+    z
+      .object({
+        ...saveInputSchema.shape,
+        ...companionInputSchema.shape,
+      })
+      .strict()
+      .parse(input),
+  )
+  .handler(async ({ data }) => {
+    const { assertSameSiteRequest } = await import("../auth/isolation.server");
+    assertSameSiteRequest();
+    const sql = await getSql();
+    const { requireCompanionUserId } = await import("./companion-pairing.server");
+    const userId = await requireCompanionUserId(sql, data.credential, data.app);
+    return saveAccountForUser(userId, data.expectedRevision, data.account);
+  });
+
+async function saveAccountForUser(
+  userId: string,
+  expectedRevision: number,
+  account: SharedPaperAccount,
+) {
+  const sql = await getSql();
+  const saved = await persistSharedPaperAccount(sql, userId, expectedRevision, account);
+  if (saved) return { status: "saved" as const, revision: saved.revision };
+
+  const current = await sql.query<StoredAccountRow>(
+    "select revision, state from shared_paper_accounts where user_id = $1",
+    [userId],
+  );
+  const row = current[0];
+  if (!row) {
+    throw new Error("The shared paper account changed during save; reload and retry.");
+  }
+  return {
+    status: "conflict" as const,
+    revision: row.revision,
+    account: parseStoredAccount(row.state),
+  };
+}
+
+async function syncAccountForUser(userId: string) {
+  const stored = await readStoredAccount(userId);
+  if (
+    !stored ||
+    !stored.account.vantexBot.running ||
+    Date.now() - stored.account.vantexBot.lastTickAt < VANTEX_TICK_MS
+  ) {
+    return stored;
+  }
+
+  const snapshot = await getLiveQuotesSnapshot();
+  const nextAccount = advanceVantexBotTick(stored.account, snapshot);
+  if (!nextAccount) return stored;
+
+  const sql = await getSql();
+  const saved = await persistSharedPaperAccount(sql, userId, stored.revision, nextAccount);
+  if (saved) return { revision: saved.revision, account: nextAccount };
+
+  const latest = await readStoredAccount(userId);
+  if (!latest) {
+    throw new Error("The shared paper account disappeared during a bot tick.");
+  }
+  return latest;
+}

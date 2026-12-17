@@ -9,6 +9,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { MarketRuntime } from "@/components/terminal/MarketRuntime";
+import { CompanionPairingPanel } from "@/components/vantex/CompanionPairingPanel";
 import { accountMetrics, floatingOf } from "@/lib/terminal/trading";
 import { isFreshLiveQuote } from "@/lib/terminal/live-execution";
 import { formatMoney, formatPrice, normalizeVolume } from "@/lib/terminal/math";
@@ -273,6 +274,8 @@ export function VantexBot() {
               your phone closes or suspends all three apps, then resumes when one is active again.
             </p>
           </section>
+
+          <CompanionPairingPanel />
 
           <section
             aria-label="Shared account summary"

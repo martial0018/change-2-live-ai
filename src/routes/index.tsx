@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { AppAccountGate } from "@/components/auth/AppAccountGate";
+import { CompanionPairGate } from "@/components/auth/CompanionPairGate";
 import { Terminal } from "@/components/terminal/Terminal";
 
 export const Route = createFileRoute("/")({
@@ -12,8 +12,8 @@ export const Route = createFileRoute("/")({
 function Home() {
   const { phone } = Route.useSearch();
   return (
-    <AppAccountGate returnTo={phone ? "/?phone=1" : "/"}>
+    <CompanionPairGate app="meridian">
       <Terminal phonePreview={phone} />
-    </AppAccountGate>
+    </CompanionPairGate>
   );
 }

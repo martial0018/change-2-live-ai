@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { AppAccountGate } from "@/components/auth/AppAccountGate";
+import { CompanionPairGate } from "@/components/auth/CompanionPairGate";
 import { FbsCompanion } from "@/components/fbs/FbsCompanion";
 
 export const Route = createFileRoute("/fbs")({
@@ -11,8 +11,8 @@ export const Route = createFileRoute("/fbs")({
 
 function FbsPage() {
   return (
-    <AppAccountGate returnTo="/fbs">
+    <CompanionPairGate app="fbs">
       <FbsCompanion />
-    </AppAccountGate>
+    </CompanionPairGate>
   );
 }

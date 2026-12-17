@@ -2,9 +2,15 @@ import { useEffect, useRef, useState } from "react";
 import { authEnabled } from "@/lib/auth/client";
 import { market } from "@/lib/terminal/engine";
 import {
+  saveCompanionPaperAccount,
   saveSharedPaperAccount,
+  syncCompanionPaperAccount,
   syncSharedPaperAccount,
 } from "@/lib/terminal/shared-account.functions";
+import {
+  getCompanionCredential,
+  INVALID_COMPANION_CREDENTIAL,
+} from "@/lib/terminal/companion-auth";
 import { selectSharedPaperAccount, type SharedPaperAccount } from "@/lib/terminal/shared-account";
 import { SYMBOLS } from "@/lib/terminal/symbols";
 import { TERMINAL_STORAGE_KEY, useTerminal } from "@/lib/terminal/store";
@@ -110,7 +116,9 @@ export function MarketRuntime({ source = "meridian" }: { source?: MarketRuntimeS
   }, []);
 
   useEffect(() => {
-    if (!hydrated || !authEnabled) return;
+    if (!hydrated || (source === "vantex" && !authEnabled)) return;
+    const credential = source === "vantex" ? null : getCompanionCredential(source);
+    if (source !== "vantex" && !credential) return;
 
     let disposed = false;
     let revision = 0;
@@ -139,6 +147,27 @@ export function MarketRuntime({ source = "meridian" }: { source?: MarketRuntimeS
     };
 
     const captureSnapshot = () => selectSharedPaperAccount(useTerminal.getState());
+    const syncAccount = () =>
+      source === "vantex"
+        ? syncSharedPaperAccount()
+        : syncCompanionPaperAccount({
+            data: { app: source, credential },
+          });
+    const saveAccount = (expectedRevision: number, account: SharedPaperAccount) =>
+      source === "vantex"
+        ? saveSharedPaperAccount({ data: { expectedRevision, account } })
+        : saveCompanionPaperAccount({
+            data: { app: source, credential, expectedRevision, account },
+          });
+    const notifyInvalidCredential = (error: unknown) => {
+      if (
+        source !== "vantex" &&
+        error instanceof Error &&
+        error.message === INVALID_COMPANION_CREDENTIAL
+      ) {
+        window.dispatchEvent(new Event(`companion-auth-invalid:${source}`));
+      }
+    };
 
     const applyRemote = (account: SharedPaperAccount, nextRevision: number) => {
       if (saveTimer !== null) window.clearTimeout(saveTimer);
@@ -168,9 +197,7 @@ export function MarketRuntime({ source = "meridian" }: { source?: MarketRuntimeS
       const fingerprint = JSON.stringify(account);
       saving = true;
       try {
-        const result = await saveSharedPaperAccount({
-          data: { expectedRevision: revision, account },
-        });
+        const result = await saveAccount(revision, account);
         if (disposed) return;
         if (result.status === "conflict") {
           applyRemote(result.account, result.revision);
@@ -189,6 +216,7 @@ export function MarketRuntime({ source = "meridian" }: { source?: MarketRuntimeS
         }
       } catch (error) {
         if (disposed) return;
+        notifyInvalidCredential(error);
         if (!pendingSnapshot) pendingSnapshot = account;
         const message =
           error instanceof Error ? error.message : "Unable to save the shared account.";
@@ -218,7 +246,7 @@ export function MarketRuntime({ source = "meridian" }: { source?: MarketRuntimeS
     };
 
     const initialize = async () => {
-      const remote = await syncSharedPaperAccount();
+      const remote = await syncAccount();
       if (disposed) return;
       if (remote) {
         applyRemote(remote.account, remote.revision);
@@ -227,13 +255,11 @@ export function MarketRuntime({ source = "meridian" }: { source?: MarketRuntimeS
         return;
       }
       if (source !== "vantex") {
-        showNotice("Open Vantex and sign in first to share its existing paper account.");
+        showNotice("No shared paper account is ready yet. Open Vantex once to initialize it.");
         return;
       }
       const account = captureSnapshot();
-      const result = await saveSharedPaperAccount({
-        data: { expectedRevision: 0, account },
-      });
+      const result = await saveAccount(0, account);
       if (disposed) return;
       if (result.status === "conflict") {
         applyRemote(result.account, result.revision);
@@ -262,7 +288,7 @@ export function MarketRuntime({ source = "meridian" }: { source?: MarketRuntimeS
           return;
         }
         if (saving || saveTimer !== null || pendingSnapshot) return;
-        const remote = await syncSharedPaperAccount();
+        const remote = await syncAccount();
         if (disposed) return;
         if (saving || saveTimer !== null || pendingSnapshot) return;
         if (remote && remote.revision > revision) {
@@ -274,6 +300,7 @@ export function MarketRuntime({ source = "meridian" }: { source?: MarketRuntimeS
         }
       } catch (error) {
         if (disposed) return;
+        notifyInvalidCredential(error);
         const message =
           error instanceof Error ? error.message : "Unable to load the shared account.";
         showNotice(`Account sync failed: ${message}`);
