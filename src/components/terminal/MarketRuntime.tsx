@@ -18,6 +18,9 @@ import type { Quote } from "@/lib/terminal/types";
 
 type MarketRuntimeSource = "meridian" | "fbs" | "vantex";
 
+const IDLE_SYNC_POLL_MS = 1000;
+const RUNNING_BOT_SYNC_POLL_MS = 500;
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -104,6 +107,7 @@ export function MarketRuntime({ source = "meridian" }: { source?: MarketRuntimeS
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
   const syncNoticeRef = useRef<string | null>(null);
   const hydrated = useTerminal((state) => state.hydrated);
+  const botRunning = useTerminal((state) => state.vantexBot.running);
 
   useEffect(() => {
     const syncPersistedState = (event: StorageEvent) => {
@@ -310,7 +314,10 @@ export function MarketRuntime({ source = "meridian" }: { source?: MarketRuntimeS
     };
 
     void refresh();
-    const pollTimer = window.setInterval(() => void refresh(), 2000);
+    const pollTimer = window.setInterval(
+      () => void refresh(),
+      botRunning ? RUNNING_BOT_SYNC_POLL_MS : IDLE_SYNC_POLL_MS,
+    );
     return () => {
       disposed = true;
       window.clearInterval(pollTimer);
@@ -318,7 +325,7 @@ export function MarketRuntime({ source = "meridian" }: { source?: MarketRuntimeS
       if (noticeTimer !== null) window.clearTimeout(noticeTimer);
       unsubscribe?.();
     };
-  }, [hydrated, source]);
+  }, [botRunning, hydrated, source]);
 
   useEffect(() => {
     let cancel = false;

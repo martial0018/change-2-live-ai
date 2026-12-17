@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createStoppedVantexBot, type SharedPaperAccount } from "./shared-account.ts";
-import { advanceVantexBotTick, startVantexBot, stopVantexBot } from "./vantex-bot.ts";
+import {
+  advanceVantexBotTick,
+  startVantexBot,
+  stopVantexBot,
+  VANTEX_TICK_MS,
+} from "./vantex-bot.ts";
 import type { LiveQuotesSnapshot } from "./live-quotes.server.ts";
 
 const account: SharedPaperAccount = {
@@ -41,15 +46,27 @@ test("server tick opens once, throttles duplicate polls, and closes a paper trad
   assert.equal(opened.positions[0].comment, "Vantex paper bot");
   assert.equal(opened.vantexBot.ticket, opened.positions[0].ticket);
 
-  assert.equal(advanceVantexBotTick(opened, snapshot(3_000), 3_000), null);
+  const beforeNextTick = 2_000 + VANTEX_TICK_MS - 1;
+  assert.equal(
+    advanceVantexBotTick(opened, snapshot(beforeNextTick), beforeNextTick),
+    null,
+  );
 
-  const secondTick = advanceVantexBotTick(opened, snapshot(4_000), 4_000, () => 0.2);
+  const secondTickAt = 2_000 + VANTEX_TICK_MS;
+  const secondTick = advanceVantexBotTick(
+    opened,
+    snapshot(secondTickAt),
+    secondTickAt,
+    () => 0.2,
+  );
   assert.ok(secondTick);
-  const thirdTick = advanceVantexBotTick(secondTick, snapshot(6_000), 6_000, () => 0.2);
-  assert.ok(thirdTick);
-  const fourthTick = advanceVantexBotTick(thirdTick, snapshot(8_000), 8_000, () => 0.2);
-  assert.ok(fourthTick);
-  const closed = advanceVantexBotTick(fourthTick, snapshot(10_000), 10_000, () => 0.2);
+  let latest = secondTick;
+  for (let time = 3_000; time < 10_000; time += VANTEX_TICK_MS) {
+    const next = advanceVantexBotTick(latest, snapshot(time), time, () => 0.2);
+    assert.ok(next);
+    latest = next;
+  }
+  const closed = advanceVantexBotTick(latest, snapshot(10_000), 10_000, () => 0.2);
   assert.ok(closed);
   assert.equal(closed.positions.length, 0);
   assert.equal(closed.history[0].reason, "close");

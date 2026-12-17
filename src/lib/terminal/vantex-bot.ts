@@ -12,7 +12,7 @@ import type { SharedPaperAccount, VantexBotState } from "./shared-account.ts";
 import type { HistoryDeal, JournalEntry, Position, Quote, Side } from "./types.ts";
 import { accountMetrics, dealFrom, marginFor, marginMessage, profitAtClose } from "./trading.ts";
 
-export const VANTEX_TICK_MS = 2_000;
+export const VANTEX_TICK_MS = 500;
 export const VANTEX_CLOSE_DURATION_MS = 8_000;
 export const VANTEX_WIN_TARGET = 10;
 export const VANTEX_MAX_CLOSED_TRADES = 12;
@@ -126,7 +126,7 @@ function recordClose(
   } else {
     nextBot = {
       ...nextBot,
-      status: `Closed trade ${closes}/${VANTEX_MAX_CLOSED_TRADES}. Waiting for the next app poll.`,
+      status: `Closed trade ${closes}/${VANTEX_MAX_CLOSED_TRADES}. Waiting for the next bot cycle.`,
     };
   }
   nextAccount = { ...nextAccount, vantexBot: nextBot };
