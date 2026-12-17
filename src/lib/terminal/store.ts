@@ -18,6 +18,7 @@ import {
   validatePendingPrice,
   validateStops,
 } from "@/lib/terminal/trading";
+import { createStoppedVantexBot, type VantexBotState } from "@/lib/terminal/shared-account";
 import {
   START_BALANCE,
   START_TICKET,
@@ -87,6 +88,7 @@ type TerminalState = {
   history: HistoryDeal[];
   journal: JournalEntry[];
   alerts: PriceAlert[];
+  vantexBot: VantexBotState;
   hlines: HLine[];
   volumeBySymbol: Record<string, number>;
   toolboxTab: ToolboxTab;
@@ -177,6 +179,7 @@ export const useTerminal = create<TerminalState>()(
       history: [],
       journal: [],
       alerts: [],
+      vantexBot: createStoppedVantexBot(),
       hlines: [],
       volumeBySymbol: {},
       toolboxTab: "trade",
@@ -292,6 +295,7 @@ export const useTerminal = create<TerminalState>()(
           orders: [],
           history: [],
           alerts: [],
+          vantexBot: createStoppedVantexBot(),
           hlines: [],
           ticketSeq: START_TICKET,
           dialog: { type: "none" },
@@ -893,6 +897,7 @@ export const useTerminal = create<TerminalState>()(
         history: s.history,
         journal: s.journal,
         alerts: s.alerts,
+        vantexBot: s.vantexBot,
         hlines: s.hlines,
         volumeBySymbol: s.volumeBySymbol,
         toolboxTab: s.toolboxTab,

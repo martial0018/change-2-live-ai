@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Activity,
   Bot,
@@ -11,62 +11,27 @@ import {
 import { MarketRuntime } from "@/components/terminal/MarketRuntime";
 import { accountMetrics, floatingOf } from "@/lib/terminal/trading";
 import { isFreshLiveQuote } from "@/lib/terminal/live-execution";
-import { formatMoney, formatPrice, normalizeVolume, roundPx } from "@/lib/terminal/math";
+import { formatMoney, formatPrice, normalizeVolume } from "@/lib/terminal/math";
 import { market } from "@/lib/terminal/engine";
-import {
-  interpolatePips,
-  randomClosePips,
-  randomTradeSide,
-  randomWalkPips,
-  SIMULATED_WIN_PROBABILITY,
-} from "@/lib/terminal/simulated-execution";
-import { getSymbol, pipSizeOf, SYMBOLS } from "@/lib/terminal/symbols";
+import { SIMULATED_WIN_PROBABILITY } from "@/lib/terminal/simulated-execution";
+import { getSymbol, SYMBOLS } from "@/lib/terminal/symbols";
+import { startSharedVantexBot, stopSharedVantexBot } from "@/lib/terminal/shared-account.functions";
 import { useMarketRev, useTerminal } from "@/lib/terminal/store";
 import type { Quote, Side } from "@/lib/terminal/types";
 
-const STOP_DISTANCE = 0.0035;
-const TARGET_DISTANCE = 0.007;
 const DEFAULT_LOT_SIZE = "0.01";
 const WIN_TARGET = 10;
 const MAX_CLOSED_TRADES = 12;
-const SIMULATED_TICK_MS = 500;
-const SIMULATED_CLOSE_DURATION_MS = 8_000;
+const STOP_DISTANCE = 0.0035;
+const TARGET_DISTANCE = 0.007;
 
 type Signal = { side: Side | null; reason: string };
 type ActivityItem = { time: number; text: string };
-type RunProgress = {
-  wins: number;
-  losses: number;
-  closes: number;
-  ticket: number | null;
-  openedAt: number | null;
-  stopAfterClose: boolean;
-  simulation: {
-    ticket: number;
-    startedAt: number;
-    targetPips: number;
-    randomWalk: boolean;
-    currentPips: number;
-  } | null;
-};
-
 type AiAnalysis = {
   direction: "buy" | "sell" | "wait";
   confidence: "low" | "medium" | "high";
   summary: string;
 };
-
-function emptyRunProgress(): RunProgress {
-  return {
-    wins: 0,
-    losses: 0,
-    closes: 0,
-    ticket: null,
-    openedAt: null,
-    stopAfterClose: false,
-    simulation: null,
-  };
-}
 
 function momentumSignal(quote: Quote | undefined, symbol: string): Signal {
   const sessionOpen = market.sessionOpen[symbol];
@@ -115,18 +80,19 @@ export function VantexBot() {
   const balance = useTerminal((state) => state.balance);
   const leverage = useTerminal((state) => state.leverage);
   const positions = useTerminal((state) => state.positions);
-  const [symbol, setSymbol] = useState("EURUSD");
-  const [lotSize, setLotSize] = useState(DEFAULT_LOT_SIZE);
-  const [running, setRunning] = useState(false);
-  const [status, setStatus] = useState(
-    "Bot stopped. Start it to open live-market paper trades with randomized simulated exits.",
-  );
-  const [events, setEvents] = useState<ActivityItem[]>([]);
-  const [runStats, setRunStats] = useState({ wins: 0, losses: 0, closes: 0 });
+  const bot = useTerminal((state) => state.vantexBot);
+  const [symbol, setSymbol] = useState(bot.symbol || "EURUSD");
+  const [lotSize, setLotSize] = useState(String(bot.volume || Number(DEFAULT_LOT_SIZE)));
+  const [actionPending, setActionPending] = useState(false);
+  const [commandError, setCommandError] = useState("");
+  const [uiEvents, setUiEvents] = useState<ActivityItem[]>([]);
   const [aiAnalysis, setAiAnalysis] = useState<AiAnalysis | null>(null);
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState("");
-  const runState = useRef<RunProgress>(emptyRunProgress());
+  const running = bot.running;
+  const status = commandError || bot.status;
+  const events = [...uiEvents, ...bot.events].slice(0, 6);
+  const runStats = { wins: bot.wins, losses: bot.losses, closes: bot.closes };
 
   const quote = market.quotes[symbol];
   const selectedSpec = getSymbol(symbol);
@@ -141,348 +107,48 @@ export function VantexBot() {
   const currentPrice =
     liveQuoteAvailable && quote && selectedSpec
       ? formatPrice((quote.bid + quote.ask) / 2, selectedSpec.digits)
-      : "—";
+      : "\u2014";
   const botPositions = positions.filter((position) => position.comment.startsWith("Vantex"));
 
   useEffect(() => {
-    setEvents((current) =>
-      current.length
-        ? current
-        : [{ time: Date.now(), text: "Vantex connected to the shared paper account." }],
-    );
-  }, []);
+    if (!bot.running) return;
+    setSymbol(bot.symbol);
+    setLotSize(bot.volume.toFixed(2));
+  }, [bot.running, bot.symbol, bot.volume]);
 
   useEffect(() => {
     setAiAnalysis(null);
     setAiError("");
   }, [symbol]);
 
-  useEffect(() => {
-    if (!running) return;
-    let cancelled = false;
-    let timer: number | null = null;
-
-    const addEvent = (text: string) => {
-      setEvents((current) => [{ time: Date.now(), text }, ...current].slice(0, 6));
-    };
-    const schedule = (callback: () => void, delay: number) => {
-      if (cancelled) return;
-      if (timer !== null) window.clearTimeout(timer);
-      timer = window.setTimeout(callback, delay);
-    };
-    const stopRun = (message: string) => {
-      setStatus(message);
-      setRunning(false);
-    };
-    const closeTrade = (ticket: number, openedAt: number, realizedPips: number) => {
-      if (cancelled) return;
-      const state = useTerminal.getState();
-      const position = state.positions.find((item) => item.ticket === ticket);
-      if (position) {
-        const spec = getSymbol(position.symbol);
-        if (!spec) {
-          stopRun(`Bot paused: no symbol specification for ${position.symbol}.`);
-          return;
-        }
-        const result = state.closePosition(ticket, undefined, "simulated", realizedPips);
-        const afterClose = useTerminal.getState();
-        if (!result.ok && afterClose.positions.some((item) => item.ticket === ticket)) {
-          addEvent(`Close failed for #${ticket}: ${result.error}`);
-          stopRun(`Bot paused: couldn't close Vantex trade #${ticket}. ${result.error}`);
-          return;
-        }
-        if (afterClose.positions.some((item) => item.ticket === ticket)) {
-          addEvent(`Close failed for #${ticket}: the position is still open.`);
-          stopRun(`Bot paused: Vantex trade #${ticket} is still open.`);
-          return;
-        }
-      }
-
-      const afterClose = useTerminal.getState();
-      const closedDeals = afterClose.history.filter(
-        (deal) => deal.ticket === ticket && deal.openTime === openedAt,
-      );
-      if (closedDeals.length === 0) {
-        addEvent(`Could not confirm the close result for #${ticket}.`);
-        stopRun(`Bot paused: close result for Vantex trade #${ticket} is unavailable.`);
-        return;
-      }
-
-      const profit = closedDeals.reduce((total, deal) => total + deal.profit, 0);
-      const lastDeal = closedDeals[0];
-      const spec = getSymbol(lastDeal.symbol);
-      const executionPrice = spec
-        ? formatPrice(lastDeal.closePrice, spec.digits)
-        : lastDeal.closePrice;
-      const pips =
-        spec &&
-        ((lastDeal.closePrice - lastDeal.openPrice) * (lastDeal.side === "buy" ? 1 : -1)) /
-          pipSizeOf(spec);
-      const run = runState.current;
-      run.ticket = null;
-      run.openedAt = null;
-      run.simulation = null;
-      run.closes += 1;
-      if (profit > 0) run.wins += 1;
-      else run.losses += 1;
-      setRunStats({ wins: run.wins, losses: run.losses, closes: run.closes });
-      addEvent(
-        `${profit > 0 ? "WIN" : "LOSS"} #${ticket} · simulated close ${executionPrice} · ${pips?.toFixed(1) ?? "—"} pips · ${lastDeal.volume.toFixed(2)} lots · ${money(profit)} net`,
-      );
-
-      if (run.wins >= WIN_TARGET) {
-        stopRun(`Run goal reached: ${WIN_TARGET} profitable closes. Bot stopped.`);
-        return;
-      }
-      if (run.closes >= MAX_CLOSED_TRADES) {
-        stopRun(`Run limit reached after ${MAX_CLOSED_TRADES} closed trades.`);
-        return;
-      }
-      if (run.stopAfterClose) {
-        run.stopAfterClose = false;
-        stopRun("Bot stopped after closing its active paper trade.");
-        return;
-      }
-
-      setStatus(`Closed trade ${run.closes}/${MAX_CLOSED_TRADES}. Starting the next paper cycle.`);
-      schedule(openNextTrade, 100);
-    };
-
-    function openNextTrade() {
-      if (cancelled) return;
-      const run = runState.current;
-      if (run.closes >= MAX_CLOSED_TRADES) {
-        stopRun(`Run limit reached after ${MAX_CLOSED_TRADES} closed trades.`);
-        return;
-      }
-
-      const state = useTerminal.getState();
-      const activeTicket = run.ticket;
-      const activeOpenedAt = run.openedAt;
-      if (activeTicket !== null) {
-        const activePosition = state.positions.find((item) => item.ticket === activeTicket);
-        if (activePosition && activeOpenedAt !== null) {
-          const spec = getSymbol(activePosition.symbol);
-          if (!spec) {
-            stopRun(`Bot paused: no symbol specification for ${activePosition.symbol}.`);
-            return;
-          }
-          if (run.simulation?.ticket !== activePosition.ticket) {
-            run.simulation = {
-              ticket: activePosition.ticket,
-              startedAt: Date.now(),
-              targetPips: randomClosePips(
-                activePosition,
-                spec,
-                SIMULATED_CLOSE_DURATION_MS,
-              ),
-              randomWalk: activePosition.symbol === "XAUUSD",
-              currentPips: 0,
-            };
-          }
-          const simulation = run.simulation;
-          if (!simulation) {
-            stopRun(`Bot paused: no simulation state for trade #${activePosition.ticket}.`);
-            return;
-          }
-          const progress = Math.min(
-            1,
-            Math.max(0, (Date.now() - simulation.startedAt) / SIMULATED_CLOSE_DURATION_MS),
-          );
-          const currentPips = run.stopAfterClose
-            ? simulation.currentPips
-            : simulation.randomWalk && progress < 1
-              ? randomWalkPips(activePosition, spec, simulation.currentPips, SIMULATED_TICK_MS)
-              : interpolatePips(simulation.targetPips, progress);
-          simulation.currentPips = currentPips;
-          const markResult = useTerminal
-            .getState()
-            .updateSimulatedPips(activePosition.ticket, currentPips);
-          if (!markResult.ok) {
-            stopRun(
-              `Bot paused: couldn't update Vantex trade #${activePosition.ticket}. ${markResult.error}`,
-            );
-            return;
-          }
-          const currentProfit = useTerminal
-            .getState()
-            .positions.find((item) => item.ticket === activePosition.ticket)?.simulatedProfit;
-          if (typeof currentProfit !== "number" || !Number.isFinite(currentProfit)) {
-            stopRun(
-              `Bot paused: simulated P/L for trade #${activePosition.ticket} is unavailable.`,
-            );
-            return;
-          }
-          if (run.stopAfterClose || progress >= 1) {
-            closeTrade(activePosition.ticket, activePosition.openTime, currentPips);
-            return;
-          }
-          const pipsStatus =
-            simulation.randomWalk
-              ? `Gold volatility swing: ${currentPips.toFixed(1)} pips`
-              : `Simulated ${currentPips.toFixed(1)} / ${simulation.targetPips.toFixed(1)} pips`;
-          setStatus(
-            `${pipsStatus} · current floating P/L ${money(currentProfit)}. Closing in ${Math.max(1, Math.ceil((1 - progress) * (SIMULATED_CLOSE_DURATION_MS / 1000)))}s unless stopped.`,
-          );
-          schedule(openNextTrade, SIMULATED_TICK_MS);
-          return;
-        }
-        if (activeOpenedAt !== null) {
-          schedule(() => closeTrade(activeTicket, activeOpenedAt, 0), 0);
-          return;
-        }
-        stopRun("Bot paused: the active Vantex trade could not be identified.");
-        return;
-      }
-
-      const untrackedBotPosition = state.positions.find((item) =>
-        item.comment.startsWith("Vantex"),
-      );
-      if (untrackedBotPosition) {
-        run.ticket = untrackedBotPosition.ticket;
-        run.openedAt = untrackedBotPosition.openTime;
-        run.simulation = null;
-        addEvent(`Resumed Vantex trade #${untrackedBotPosition.ticket}.`);
-        schedule(openNextTrade, 0);
-        return;
-      }
-
-      const currentQuote = market.quotes[symbol];
-      if (!hasFreshLiveQuote(symbol)) {
-        setStatus(liveQuoteWaitReason(symbol));
-        schedule(openNextTrade, 1_000);
-        return;
-      }
-      const currentSignal = momentumSignal(currentQuote, symbol);
-      if (!currentQuote || !selectedSpec) {
-        setStatus(currentSignal.reason);
-        schedule(openNextTrade, 1_000);
-        return;
-      }
-
-      const side = symbol === "XAUUSD" ? randomTradeSide() : currentSignal.side;
-      if (!side) {
-        setStatus(currentSignal.reason);
-        schedule(openNextTrade, 1_000);
-        return;
-      }
-      const fill = side === "buy" ? currentQuote.ask : currentQuote.bid;
-      const direction = side === "buy" ? 1 : -1;
-      const ticket = state.ticketSeq;
-      if (orderVolume === null) {
-        stopRun("Bot paused: lot size must be between 0.01 and 100.00.");
-        return;
-      }
-      const result = state.placeMarket({
-        symbol,
-        side,
-        volume: orderVolume,
-        sl: roundPx(fill * (1 - direction * STOP_DISTANCE), selectedSpec.digits),
-        tp: roundPx(fill * (1 + direction * TARGET_DISTANCE), selectedSpec.digits),
-        comment: "Vantex paper bot",
-      });
-
-      if (!result.ok) {
-        addEvent(`Entry skipped: ${result.error}`);
-        stopRun(`Bot paused: ${result.error}`);
-        return;
-      }
-
-      const openedPosition = useTerminal
-        .getState()
-        .positions.find((item) => item.ticket === ticket);
-      if (!openedPosition) {
-        addEvent("Entry succeeded but its position could not be identified.");
-        stopRun("Bot paused: the new Vantex position could not be identified.");
-        return;
-      }
-
-      run.ticket = openedPosition.ticket;
-      run.openedAt = openedPosition.openTime;
-      const markResult = useTerminal.getState().updateSimulatedPips(openedPosition.ticket, 0);
-      if (!markResult.ok) {
-        stopRun(
-          `Bot paused: couldn't initialize Vantex trade #${openedPosition.ticket}. ${markResult.error}`,
-        );
-        return;
-      }
-      run.simulation = null;
-      addEvent(
-        `OPEN ${side.toUpperCase()} ${symbol} · ${orderVolume.toFixed(2)} lots · random simulated close`,
-      );
-      setStatus(
-        `${side.toUpperCase()} ${symbol} opened on live quotes. Its simulated floating P/L will update over ${SIMULATED_CLOSE_DURATION_MS / 1000}s and can become profit or loss.`,
-      );
-      schedule(openNextTrade, SIMULATED_TICK_MS);
-    }
-
-    schedule(openNextTrade, 0);
-    return () => {
-      cancelled = true;
-      if (timer !== null) window.clearTimeout(timer);
-    };
-  }, [orderVolume, running, selectedSpec, symbol]);
-
-  const startBot = () => {
+  const startBot = async () => {
     if (orderVolume === null) {
-      setStatus("Lot size must be between 0.01 and 100.00.");
+      setCommandError("Lot size must be between 0.01 and 100.00.");
       return;
     }
-    const existing = useTerminal
-      .getState()
-      .positions.find((position) => position.comment.startsWith("Vantex"));
-    runState.current = {
-      ...emptyRunProgress(),
-      ticket: existing?.ticket ?? null,
-      openedAt: existing?.openTime ?? null,
-    };
-    setRunStats({ wins: 0, losses: 0, closes: 0 });
-    setEvents((current) =>
-      [
-        { time: Date.now(), text: `Bot started · live-quote paper cycles on ${symbol}.` },
-        ...current,
-      ].slice(0, 6),
-    );
-    setStatus(
-      liveQuoteAvailable
-        ? `Monitoring ${symbol} on live quotes. Simulated exits can win or lose.`
-        : liveQuoteWaitReason(symbol),
-    );
-    setRunning(true);
+    setActionPending(true);
+    setCommandError("");
+    try {
+      const result = await startSharedVantexBot({ data: { symbol, volume: orderVolume } });
+      useTerminal.setState(result.account);
+    } catch (error) {
+      setCommandError(error instanceof Error ? error.message : "Unable to start the paper bot.");
+    } finally {
+      setActionPending(false);
+    }
   };
 
-  const stopBot = () => {
-    const state = useTerminal.getState();
-    const activePosition =
-      (runState.current.ticket == null
-        ? null
-        : state.positions.find((position) => position.ticket === runState.current.ticket)) ??
-      state.positions.find((position) => position.comment.startsWith("Vantex")) ??
-      null;
-    if (activePosition) {
-      runState.current.ticket = activePosition.ticket;
-      runState.current.openedAt = activePosition.openTime;
-      runState.current.stopAfterClose = true;
-      setStatus("Stop requested. Vantex will close the active trade at its current simulated P/L.");
-      setEvents((current) =>
-        [
-          {
-            time: Date.now(),
-            text: "Stop requested · closing the active Vantex trade at its current simulated P/L.",
-          },
-          ...current,
-        ].slice(0, 6),
-      );
-      return;
+  const stopBot = async () => {
+    setActionPending(true);
+    setCommandError("");
+    try {
+      const result = await stopSharedVantexBot();
+      useTerminal.setState(result.account);
+    } catch (error) {
+      setCommandError(error instanceof Error ? error.message : "Unable to stop the paper bot.");
+    } finally {
+      setActionPending(false);
     }
-    setRunning(false);
-    setStatus("Bot stopped. No Vantex trade was open.");
-    setEvents((current) =>
-      [{ time: Date.now(), text: "Bot stopped · no Vantex trade was active." }, ...current].slice(
-        0,
-        6,
-      ),
-    );
   };
 
   const analyzeWithGrok = async () => {
@@ -511,11 +177,11 @@ export function VantexBot() {
         return;
       }
       setAiAnalysis(payload.analysis);
-      setEvents((current) =>
+      setUiEvents((current) =>
         [
           {
             time: Date.now(),
-            text: `Grok snapshot · ${payload.analysis.direction.toUpperCase()} · ${payload.analysis.summary}`,
+            text: `Grok snapshot - ${payload.analysis.direction.toUpperCase()} - ${payload.analysis.summary}`,
           },
           ...current,
         ].slice(0, 6),
@@ -567,9 +233,9 @@ export function VantexBot() {
                   Live-market paper trades, with randomized simulated exits.
                 </h2>
                 <p className="mt-2 max-w-xl text-sm leading-6 text-mute">
-                  Vantex uses fresh Biquote prices and follows momentum on most symbols. Gold
-                  picks a random buy or sell direction, with simulated P/L that can swing both
-                  ways. No simulated quotes are used for entries.
+                  Vantex uses fresh Biquote prices and follows momentum on most symbols. Gold picks
+                  a random buy or sell direction, with simulated P/L that can swing both ways. No
+                  simulated quotes are used for entries.
                 </p>
               </div>
               <div
@@ -591,7 +257,7 @@ export function VantexBot() {
               <button
                 type="button"
                 className={`flex min-h-12 shrink-0 items-center justify-center gap-2 rounded-lg px-5 font-medium text-on-accent disabled:cursor-not-allowed disabled:opacity-50 ${running ? "bg-down" : "bg-accent"}`}
-                disabled={!hydrated}
+                disabled={!hydrated || actionPending || bot.stopAfterClose}
                 onClick={running ? stopBot : startBot}
               >
                 {running ? (
@@ -599,9 +265,13 @@ export function VantexBot() {
                 ) : (
                   <Sparkles className="size-4" aria-hidden="true" />
                 )}
-                {running ? "Stop bot" : "Start paper bot"}
+                {bot.stopAfterClose ? "Stopping..." : running ? "Stop bot" : "Start paper bot"}
               </button>
             </div>
+            <p className="mt-2 text-xs leading-5 text-mute">
+              No-cost mode: the bot advances while Vantex, FBS, or Meridian is active. It pauses if
+              your phone closes or suspends all three apps, then resumes when one is active again.
+            </p>
           </section>
 
           <section

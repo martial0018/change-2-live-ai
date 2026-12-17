@@ -1,7 +1,7 @@
-import { formatMoney, formatPrice, roundPx } from "@/lib/terminal/math";
-import { simulatedProfitOf } from "@/lib/terminal/simulated-execution";
-import { getSymbol, type QuoteCcy, type SymbolSpec } from "@/lib/terminal/symbols";
-import type { CloseReason, HistoryDeal, PendingKind, Position, Quote, Side } from "@/lib/terminal/types";
+import { formatMoney, formatPrice, roundPx } from "./math.ts";
+import { simulatedProfitOf } from "./simulated-execution.ts";
+import { getSymbol, type QuoteCcy, type SymbolSpec } from "./symbols.ts";
+import type { CloseReason, HistoryDeal, PendingKind, Position, Quote, Side } from "./types.ts";
 
 export type QuoteBook = Record<string, Quote>;
 

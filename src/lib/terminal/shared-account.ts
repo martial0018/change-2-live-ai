@@ -8,6 +8,61 @@ import type {
   PriceAlert,
 } from "./types";
 
+const vantexBotSimulationSchema = z
+  .object({
+    ticket: z.number().int().positive(),
+    startedAt: z.number().int().nonnegative(),
+    targetPips: z.number().finite(),
+    randomWalk: z.boolean(),
+    currentPips: z.number().finite(),
+  })
+  .strict();
+
+const vantexBotEventSchema = z
+  .object({
+    time: z.number().int().nonnegative(),
+    text: z.string().max(512),
+  })
+  .strict();
+
+export const vantexBotSchema = z
+  .object({
+    running: z.boolean(),
+    symbol: z.string().min(1).max(32),
+    volume: z.number().finite().min(0.01).max(100),
+    status: z.string().max(512),
+    wins: z.number().int().nonnegative(),
+    losses: z.number().int().nonnegative(),
+    closes: z.number().int().nonnegative(),
+    ticket: z.number().int().positive().nullable(),
+    openedAt: z.number().int().nonnegative().nullable(),
+    stopAfterClose: z.boolean(),
+    simulation: vantexBotSimulationSchema.nullable(),
+    lastTickAt: z.number().int().nonnegative(),
+    events: z.array(vantexBotEventSchema).max(6),
+  })
+  .strict();
+
+export type VantexBotState = z.infer<typeof vantexBotSchema>;
+
+export function createStoppedVantexBot(): VantexBotState {
+  return {
+    running: false,
+    symbol: "EURUSD",
+    volume: 0.01,
+    status: "Bot stopped. Start it to run live-market paper trades.",
+    wins: 0,
+    losses: 0,
+    closes: 0,
+    ticket: null,
+    openedAt: null,
+    stopAfterClose: false,
+    simulation: null,
+    lastTickAt: 0,
+    events: [],
+  };
+}
+
 const positionSchema = z
   .object({
     ticket: z.number().int().positive(),
@@ -93,6 +148,7 @@ export const sharedPaperAccountSchema = z
     history: z.array(historyDealSchema).max(300),
     journal: z.array(journalEntrySchema).max(200),
     alerts: z.array(priceAlertSchema).max(500),
+    vantexBot: vantexBotSchema,
   })
   .strict();
 
@@ -106,6 +162,7 @@ export type SharedPaperAccount = {
   history: HistoryDeal[];
   journal: JournalEntry[];
   alerts: PriceAlert[];
+  vantexBot: VantexBotState;
 };
 
 export function selectSharedPaperAccount(state: SharedPaperAccount): SharedPaperAccount {
@@ -119,5 +176,21 @@ export function selectSharedPaperAccount(state: SharedPaperAccount): SharedPaper
     history: state.history,
     journal: state.journal,
     alerts: state.alerts,
+    vantexBot: state.vantexBot,
   };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export function parseSharedPaperAccount(value: unknown): SharedPaperAccount {
+  const account = typeof value === "string" ? JSON.parse(value) : value;
+  if (isRecord(account) && !Object.hasOwn(account, "vantexBot")) {
+    return sharedPaperAccountSchema.parse({
+      ...account,
+      vantexBot: createStoppedVantexBot(),
+    });
+  }
+  return sharedPaperAccountSchema.parse(account);
 }

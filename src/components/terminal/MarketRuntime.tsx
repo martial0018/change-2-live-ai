@@ -2,13 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { authEnabled } from "@/lib/auth/client";
 import { market } from "@/lib/terminal/engine";
 import {
-  loadSharedPaperAccount,
   saveSharedPaperAccount,
+  syncSharedPaperAccount,
 } from "@/lib/terminal/shared-account.functions";
-import {
-  selectSharedPaperAccount,
-  type SharedPaperAccount,
-} from "@/lib/terminal/shared-account";
+import { selectSharedPaperAccount, type SharedPaperAccount } from "@/lib/terminal/shared-account";
 import { SYMBOLS } from "@/lib/terminal/symbols";
 import { TERMINAL_STORAGE_KEY, useTerminal } from "@/lib/terminal/store";
 import type { Quote } from "@/lib/terminal/types";
@@ -177,7 +174,9 @@ export function MarketRuntime({ source = "meridian" }: { source?: MarketRuntimeS
         if (disposed) return;
         if (result.status === "conflict") {
           applyRemote(result.account, result.revision);
-          showNotice("Another app updated the paper account. Its latest state was loaded.", 5000);
+          if (JSON.stringify(result.account) !== fingerprint) {
+            showNotice("Another app updated the paper account. Its latest state was loaded.", 5000);
+          }
           return;
         }
         revision = result.revision;
@@ -191,7 +190,8 @@ export function MarketRuntime({ source = "meridian" }: { source?: MarketRuntimeS
       } catch (error) {
         if (disposed) return;
         if (!pendingSnapshot) pendingSnapshot = account;
-        const message = error instanceof Error ? error.message : "Unable to save the shared account.";
+        const message =
+          error instanceof Error ? error.message : "Unable to save the shared account.";
         showNotice(`Account sync failed: ${message}`);
         scheduleSave(retryDelay);
         retryDelay = Math.min(retryDelay * 2, 15_000);
@@ -218,7 +218,7 @@ export function MarketRuntime({ source = "meridian" }: { source?: MarketRuntimeS
     };
 
     const initialize = async () => {
-      const remote = await loadSharedPaperAccount();
+      const remote = await syncSharedPaperAccount();
       if (disposed) return;
       if (remote) {
         applyRemote(remote.account, remote.revision);
@@ -262,7 +262,7 @@ export function MarketRuntime({ source = "meridian" }: { source?: MarketRuntimeS
           return;
         }
         if (saving || saveTimer !== null || pendingSnapshot) return;
-        const remote = await loadSharedPaperAccount();
+        const remote = await syncSharedPaperAccount();
         if (disposed) return;
         if (saving || saveTimer !== null || pendingSnapshot) return;
         if (remote && remote.revision > revision) {
@@ -274,7 +274,8 @@ export function MarketRuntime({ source = "meridian" }: { source?: MarketRuntimeS
         }
       } catch (error) {
         if (disposed) return;
-        const message = error instanceof Error ? error.message : "Unable to load the shared account.";
+        const message =
+          error instanceof Error ? error.message : "Unable to load the shared account.";
         showNotice(`Account sync failed: ${message}`);
       } finally {
         polling = false;
