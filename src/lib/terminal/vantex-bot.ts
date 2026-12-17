@@ -14,8 +14,6 @@ import { accountMetrics, dealFrom, marginFor, marginMessage, profitAtClose } fro
 
 export const VANTEX_TICK_MS = 500;
 export const VANTEX_CLOSE_DURATION_MS = 8_000;
-export const VANTEX_WIN_TARGET = 10;
-export const VANTEX_MAX_CLOSED_TRADES = 12;
 
 const STOP_DISTANCE = 0.0035;
 const TARGET_DISTANCE = 0.007;
@@ -105,19 +103,7 @@ function recordClose(
         ),
   };
 
-  if (wins >= VANTEX_WIN_TARGET) {
-    nextBot = {
-      ...nextBot,
-      running: false,
-      status: `Run goal reached: ${VANTEX_WIN_TARGET} profitable closes. Bot stopped.`,
-    };
-  } else if (closes >= VANTEX_MAX_CLOSED_TRADES) {
-    nextBot = {
-      ...nextBot,
-      running: false,
-      status: `Run limit reached after ${VANTEX_MAX_CLOSED_TRADES} closed trades.`,
-    };
-  } else if (bot.stopAfterClose) {
+  if (bot.stopAfterClose) {
     nextBot = {
       ...nextBot,
       running: false,
@@ -126,7 +112,7 @@ function recordClose(
   } else {
     nextBot = {
       ...nextBot,
-      status: `Closed trade ${closes}/${VANTEX_MAX_CLOSED_TRADES}. Waiting for the next bot cycle.`,
+      status: `Trade ${closes} closed. Bot is running; waiting for the next cycle.`,
     };
   }
   nextAccount = { ...nextAccount, vantexBot: nextBot };
@@ -279,7 +265,13 @@ export function advanceVantexBotTick(
   const metrics = accountMetrics(account.positions, quotes, account.balance, account.leverage);
   const need = marginFor(spec, volume, fill, account.leverage, quotes);
   if (need > metrics.free + 1e-6) {
-    return stopRun(account, bot, `Bot paused: ${marginMessage(need, metrics.free)}`, now);
+    return {
+      ...account,
+      vantexBot: {
+        ...bot,
+        status: `Waiting for available margin: ${marginMessage(need, metrics.free)}`,
+      },
+    };
   }
 
   const ticket = account.ticketSeq;

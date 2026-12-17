@@ -21,8 +21,6 @@ import { useMarketRev, useTerminal } from "@/lib/terminal/store";
 import type { Quote, Side } from "@/lib/terminal/types";
 
 const DEFAULT_LOT_SIZE = "0.01";
-const WIN_TARGET = 10;
-const MAX_CLOSED_TRADES = 12;
 const STOP_DISTANCE = 0.0035;
 const TARGET_DISTANCE = 0.007;
 
@@ -270,8 +268,9 @@ export function VantexBot() {
               </button>
             </div>
             <p className="mt-2 text-xs leading-5 text-mute">
-              No-cost mode: the bot advances while Vantex, FBS, or Meridian is active. It pauses if
-              your phone closes or suspends all three apps, then resumes when one is active again.
+              The bot runs until you stop it; there is no win or trade-count cap. Keep at least one
+              app active. If all three apps close or suspend, it pauses and resumes when one is
+              active again.
             </p>
           </section>
 
@@ -416,13 +415,13 @@ export function VantexBot() {
               </div>
 
               <div className="mt-3 grid grid-cols-3 gap-2">
-                <RunStat label="Wins" value={`${runStats.wins}/${WIN_TARGET}`} />
+                <RunStat label="Wins" value={String(runStats.wins)} />
                 <RunStat label="Losses" value={String(runStats.losses)} />
-                <RunStat label="Closed" value={`${runStats.closes}/${MAX_CLOSED_TRADES}`} />
+                <RunStat label="Closed" value={String(runStats.closes)} />
               </div>
 
               <div className="mt-4 rounded-xl border border-line p-4">
-                <p className="text-sm font-medium">Run limits</p>
+                <p className="text-sm font-medium">Trade rules</p>
                 <ul className="mt-3 grid gap-2 text-sm text-mute sm:grid-cols-2">
                   <li>{lotSize || "—"} lots per entry</li>
                   <li>One Vantex position at a time</li>
@@ -433,7 +432,7 @@ export function VantexBot() {
                     {(SIMULATED_WIN_PROBABILITY * 100).toFixed(0)}% simulated win chance per close;
                     actual results vary
                   </li>
-                  <li>Goal: {WIN_TARGET} profitable closes</li>
+                  <li>No automatic win or trade-count limit</li>
                   <li>
                     Protective SL {(STOP_DISTANCE * 100).toFixed(2)}% · TP{" "}
                     {(TARGET_DISTANCE * 100).toFixed(2)}%

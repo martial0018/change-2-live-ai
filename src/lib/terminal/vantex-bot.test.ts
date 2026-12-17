@@ -75,6 +75,19 @@ test("server tick opens once, throttles duplicate polls, and closes a paper trad
   assert.equal(closed.vantexBot.running, true);
 });
 
+test("bot keeps running beyond ten wins and twelve closed trades", () => {
+  let state = startVantexBot(account, "EURUSD", 0.01, 0);
+  for (let now = VANTEX_TICK_MS; state.vantexBot.closes < 13; now += VANTEX_TICK_MS) {
+    const next = advanceVantexBotTick(state, snapshot(now), now, () => 0.2);
+    assert.ok(next);
+    state = next;
+  }
+
+  assert.ok(state.vantexBot.wins > 10);
+  assert.ok(state.vantexBot.closes > 12);
+  assert.equal(state.vantexBot.running, true);
+});
+
 test("simulation time pauses across gaps with no active app polling", () => {
   const started = startVantexBot(account, "EURUSD", 0.01, 1_000);
   const opened = advanceVantexBotTick(started, snapshot(2_000), 2_000, () => 0.2);
