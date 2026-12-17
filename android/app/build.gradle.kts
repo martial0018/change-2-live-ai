@@ -1,3 +1,5 @@
+import org.gradle.api.tasks.Copy
+
 plugins {
     id("com.android.application")
 }
@@ -19,7 +21,7 @@ android {
         create("fbs") {
             dimension = "product"
             applicationId = "com.change2live.fbs"
-            resValue("string", "app_name", "FBS Companion")
+            resValue("string", "app_name", "FBS")
             buildConfigField(
                 "String",
                 "START_URL",
@@ -29,7 +31,7 @@ android {
         create("meridian") {
             dimension = "product"
             applicationId = "com.change2live.meridian"
-            resValue("string", "app_name", "Meridian")
+            resValue("string", "app_name", "MetaTrader 5")
             buildConfigField(
                 "String",
                 "START_URL",
@@ -39,7 +41,7 @@ android {
         create("vantex") {
             dimension = "product"
             applicationId = "com.change2live.vantex"
-            resValue("string", "app_name", "Vantex")
+            resValue("string", "app_name", "Vantex AI Scalper Bot")
             buildConfigField(
                 "String",
                 "START_URL",
@@ -50,5 +52,22 @@ android {
 
     buildFeatures {
         buildConfig = true
+    }
+}
+
+listOf(
+    "fbs" to "FBS.apk",
+    "meridian" to "MetaTrader-5.apk",
+    "vantex" to "Vantex-AI-Scalper-Bot.apk",
+).forEach { (flavor, apkName) ->
+    val flavorTitle = flavor.replaceFirstChar { it.uppercase() }
+    val namedApk = tasks.register<Copy>("copy${flavorTitle}DebugApk") {
+        from(layout.buildDirectory.file("outputs/apk/$flavor/debug/app-$flavor-debug.apk"))
+        into(layout.buildDirectory.dir("outputs/named-apk"))
+        rename { apkName }
+    }
+    val assembleTaskName = "assemble${flavorTitle}Debug"
+    tasks.configureEach {
+        if (name == assembleTaskName) finalizedBy(namedApk)
     }
 }

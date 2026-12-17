@@ -5,9 +5,9 @@ deployed web app:
 
 | App | Package ID | Start page |
 | --- | --- | --- |
-| FBS Companion | `com.change2live.fbs` | `/fbs` |
-| Meridian | `com.change2live.meridian` | `/?phone=true` |
-| Vantex | `com.change2live.vantex` | `/vantex` |
+| FBS | `com.change2live.fbs` | `/fbs` |
+| MetaTrader 5 | `com.change2live.meridian` | `/?phone=true` |
+| Vantex AI Scalper Bot | `com.change2live.vantex` | `/vantex` |
 
 Each wrapper loads the HTTPS-hosted app, so an internet connection is required.
 The WebView enables JavaScript and browser storage, keeps app navigation inside
@@ -25,5 +25,6 @@ from this directory:
 .\gradlew.bat :app:assembleFbsDebug :app:assembleMeridianDebug :app:assembleVantexDebug
 ```
 
-Debug APKs are written to `app\build\outputs\apk\<flavor>\debug\`. They are
-debug-signed for testing and are not Play Store release packages.
+Debug APKs are written to `app\build\outputs\named-apk\` as `FBS.apk`,
+`MetaTrader-5.apk`, and `Vantex-AI-Scalper-Bot.apk`. They are debug-signed for
+testing and are not Play Store release packages.
