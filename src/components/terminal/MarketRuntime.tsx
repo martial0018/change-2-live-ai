@@ -150,6 +150,10 @@ export function MarketRuntime({ source = "meridian" }: { source?: MarketRuntimeS
       }
     };
 
+    if (botRunning && syncNoticeRef.current?.toLowerCase().includes("updated")) {
+      showNotice(null);
+    }
+
     const captureSnapshot = () => selectSharedPaperAccount(useTerminal.getState());
     const syncAccount = () =>
       source === "vantex"
@@ -204,8 +208,12 @@ export function MarketRuntime({ source = "meridian" }: { source?: MarketRuntimeS
         const result = await saveAccount(revision, account);
         if (disposed) return;
         if (result.status === "conflict") {
+          const shouldNotify =
+            JSON.stringify(result.account) !== fingerprint &&
+            !useTerminal.getState().vantexBot.running &&
+            !result.account.vantexBot.running;
           applyRemote(result.account, result.revision);
-          if (JSON.stringify(result.account) !== fingerprint) {
+          if (shouldNotify) {
             showNotice("Another app updated the paper account. Its latest state was loaded.", 5000);
           }
           return;
@@ -296,9 +304,11 @@ export function MarketRuntime({ source = "meridian" }: { source?: MarketRuntimeS
         if (disposed) return;
         if (saving || saveTimer !== null || pendingSnapshot) return;
         if (remote && remote.revision > revision) {
+          const shouldNotify =
+            !useTerminal.getState().vantexBot.running && !remote.account.vantexBot.running;
           applyRemote(remote.account, remote.revision);
           attachStoreSubscription();
-          showNotice("Paper account updated from another app.", 2500);
+          if (shouldNotify) showNotice("Paper account updated from another app.", 2500);
         } else if (syncNoticeRef.current?.startsWith("Account sync failed:")) {
           showNotice(null);
         }
