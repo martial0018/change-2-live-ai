@@ -6,6 +6,8 @@ import {
   ChartColumn,
   ChartLine,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   CircleHelp,
   Clock,
@@ -13,6 +15,8 @@ import {
   DollarSign,
   FilePlus,
   Info,
+  ListChecks,
+  LogOut,
   Mail,
   Menu,
   MessageSquare,
@@ -24,10 +28,11 @@ import {
   RefreshCw,
   Send,
   Settings,
+  ScanLine,
   Users,
   X,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { ChartPane } from "@/components/terminal/ChartPane";
 import { hasUsableQuote, market } from "@/lib/terminal/engine";
 import { formatChange, formatMoney, formatPrice, formatStamp } from "@/lib/terminal/math";
@@ -36,7 +41,6 @@ import { useMarketRev, useTerminal } from "@/lib/terminal/store";
 import { accountMetrics, floatingOf } from "@/lib/terminal/trading";
 import {
   ORDER_KIND_LABEL,
-  TIMEFRAMES,
   type ChartType,
   type Indicators,
   type MobilePane,
@@ -115,6 +119,35 @@ const NAV: {
 ];
 
 const QUICK_PERIODS: Timeframe[] = ["M1", "M5", "M15", "M30", "H1", "H4", "D1"];
+const PHONE_PERIODS: Timeframe[] = ["M1", "M5", "M15", "M30", "H1", "H4", "D1", "W1", "MN"];
+const PHONE_SYMBOL_PICKER = [
+  { label: "AUDCAD.s", id: "AUDCAD" },
+  { label: "AUDCHF.s", id: "AUDCHF" },
+  { label: "AUDJPY.s", id: "AUDJPY" },
+  { label: "AUDNZD.s", id: "AUDNZD" },
+  { label: "AUDUSD.s", id: "AUDUSD" },
+  { label: "CADCHF.s", id: "CADCHF" },
+  { label: "CADJPY.s", id: "CADJPY" },
+  { label: "CHFJPY.s", id: "CHFJPY" },
+  { label: "CHFPLN.s", id: "CHFPLN" },
+  { label: "EURAUD.s", id: "EURAUD" },
+  { label: "US30.s", id: "US30" },
+  { label: "XAUUSD", id: "XAUUSD" },
+  { label: "XAUUSD.s", id: "XAUUSD" },
+  { label: "US100.s", id: "NAS100" },
+  { label: "BTCUSD.s", id: "BTCUSD" },
+] as const;
+const PHONE_PERIOD_LEFT: Partial<Record<Timeframe, number>> = {
+  M1: 3.388,
+  M5: 12.757,
+  M15: 22.009,
+  M30: 31.52,
+  H1: 42.453,
+  H4: 51.028,
+  D1: 59.65,
+  W1: 68.224,
+  MN: 76.846,
+};
 
 type HistPeriod = "day" | "week" | "month" | "quarter" | "all";
 
@@ -182,6 +215,71 @@ function mt5Stamp(ms: number): string {
   return `${date.getFullYear()}.${pad(date.getMonth() + 1)}.${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 }
 
+function useAnimatedNumber(value: number, initialValue = value): number {
+  const [displayValue, setDisplayValue] = useState(initialValue);
+  const displayRef = useRef(initialValue);
+
+  useEffect(() => {
+    if (!Number.isFinite(value)) return;
+    const from = displayRef.current;
+    if (from === value) return;
+    const startedAt = performance.now();
+    let frame = 0;
+    const animate = (now: number) => {
+      const progress = Math.min(1, (now - startedAt) / 120);
+      const eased = 1 - (1 - progress) ** 3;
+      const next = from + (value - from) * eased;
+      displayRef.current = next;
+      setDisplayValue(next);
+      if (progress < 1) {
+        frame = window.requestAnimationFrame(animate);
+      } else {
+        displayRef.current = value;
+        setDisplayValue(value);
+      }
+    };
+    frame = window.requestAnimationFrame(animate);
+    return () => window.cancelAnimationFrame(frame);
+  }, [value]);
+
+  return displayValue;
+}
+
+function CountedText({
+  value,
+  initialValue,
+  format,
+}: {
+  value: number;
+  initialValue?: number;
+  format: (value: number) => string;
+}) {
+  return (
+    <span className="tabular-nums">{format(useAnimatedNumber(value, initialValue ?? value))}</span>
+  );
+}
+
+function useQuoteBlink(value: number | undefined, symbol: string, digits: number): number {
+  const previous = useRef<{ symbol: string; displayValue: string } | null>(null);
+  const [tick, setTick] = useState(0);
+
+  useEffect(() => {
+    if (value == null || !Number.isFinite(value)) {
+      previous.current = null;
+      return;
+    }
+
+    const displayValue = value.toFixed(digits);
+    const prior = previous.current;
+    previous.current = { symbol, displayValue };
+    if (!prior || prior.symbol !== symbol || prior.displayValue === displayValue) return;
+
+    setTick((current) => current + 1);
+  }, [digits, symbol, value]);
+
+  return tick;
+}
+
 function moneyTone(n: number): string {
   if (n < 0) return "text-down";
   if (n > 0) return "text-up";
@@ -211,7 +309,7 @@ function feedBadgeText(feed = market.feedStatus): string {
 }
 
 function BigPrice({ value, digits, up }: { value: number; digits: number; up: boolean }) {
-  const text = formatPrice(value, digits);
+  const text = formatPrice(useAnimatedNumber(value), digits);
   const head = text.slice(0, -1);
   const tail = text.slice(-1);
   return (
@@ -219,6 +317,16 @@ function BigPrice({ value, digits, up }: { value: number; digits: number; up: bo
       <span className="text-xl">{head}</span>
       <sup className="text-tick">{tail}</sup>
     </span>
+  );
+}
+
+function PriceDigits({ value, digits }: { value: number; digits: number }) {
+  const text = formatPrice(useAnimatedNumber(value), digits);
+  return (
+    <>
+      <span className="text-xl">{text.slice(0, -1)}</span>
+      <sup className="text-sm">{text.slice(-1)}</sup>
+    </>
   );
 }
 
@@ -247,9 +355,16 @@ export function PhoneApp() {
   const [histPeriod, setHistPeriod] = useState<HistPeriod>("quarter");
   const [histPick, setHistPick] = useState(false);
   const [histReport, setHistReport] = useState(false);
+  const [radialMenuOpen, setRadialMenuOpen] = useState(false);
+  const screenTapOriginRef = useRef<{ x: number; y: number } | null>(null);
+  const screenTapMovedRef = useRef(false);
   const pane = asPane(storedPane);
   const feed = market.feedStatus;
   const floating = hydrated ? accountMetrics(book, market.quotes, balance, leverage).floating : 0;
+
+  useEffect(() => {
+    if (pane !== "chart") setRadialMenuOpen(false);
+  }, [pane]);
 
   const titles: Record<PhonePane, string> = {
     quotes: "Quotes",
@@ -260,7 +375,38 @@ export function PhoneApp() {
   };
 
   return (
-    <div className={`flex h-full min-h-0 flex-col ${pane === "history" ? "mt5-history" : ""}`}>
+    <div
+      className={`flex h-full min-h-0 flex-col ${pane === "history" ? "mt5-history" : ""}`}
+      onPointerDown={(event) => {
+        if (pane !== "chart") return;
+        screenTapOriginRef.current = { x: event.clientX, y: event.clientY };
+        screenTapMovedRef.current = false;
+      }}
+      onPointerMove={(event) => {
+        const origin = screenTapOriginRef.current;
+        if (origin && Math.hypot(event.clientX - origin.x, event.clientY - origin.y) > 10) {
+          screenTapMovedRef.current = true;
+        }
+      }}
+      onPointerUp={(event) => {
+        const origin = screenTapOriginRef.current;
+        screenTapOriginRef.current = null;
+        if (
+          pane !== "chart" ||
+          !origin ||
+          screenTapMovedRef.current ||
+          Math.hypot(event.clientX - origin.x, event.clientY - origin.y) > 10 ||
+          (event.target instanceof Element &&
+            event.target.closest("button, [role='button'], input, textarea, select, a"))
+        ) {
+          return;
+        }
+        setRadialMenuOpen(true);
+      }}
+      onPointerCancel={() => {
+        screenTapOriginRef.current = null;
+      }}
+    >
       <header
         className={`${pane === "chart" ? "hidden" : "flex"} shrink-0 items-center ${pane === "history" ? "h-[72px] gap-0 px-3" : pane === "trade" ? "h-16 gap-1 px-1" : "gap-1 px-1"} ${pane === "history" || pane === "trade" ? "" : "border-b border-line"}`}
       >
@@ -275,16 +421,12 @@ export function PhoneApp() {
         <div
           className={`min-w-0 flex-1 ${pane === "trade" ? "" : "py-2"} ${pane === "quotes" ? "flex items-center gap-2" : ""}`}
         >
-          <h1
-            className={`truncate ${pane === "history" ? "text-lg font-normal leading-tight" : pane === "trade" ? "text-base font-normal leading-tight" : pane === "quotes" ? "text-xl font-normal leading-tight" : "text-ui font-medium leading-none"}`}
-          >
-            {titles[pane]}
-          </h1>
+          <h1 className="truncate text-[14px] font-normal leading-[18px]">{titles[pane]}</h1>
           {pane === "trade" && hydrated && book.length > 0 ? (
             <p
-              className={`mt-0.5 truncate text-xl font-semibold leading-tight tabular-nums ${floating >= 0 ? "text-accent" : "text-down"}`}
+              className={`mt-0.5 truncate text-base font-bold leading-5 tabular-nums ${floating >= 0 ? "text-accent" : "text-down"}`}
             >
-              {mt5Money(floating)} USD
+              <CountedText value={floating} initialValue={0} format={mt5Money} /> USD
             </p>
           ) : null}
           {pane === "history" ? (
@@ -453,7 +595,13 @@ export function PhoneApp() {
             onRemove={(id) => setWatchlist((current) => current.filter((item) => item !== id))}
           />
         ) : null}
-        {pane === "chart" ? <PhoneChart onOpenMenu={() => setMenu(true)} /> : null}
+        {pane === "chart" ? (
+          <PhoneChart
+            onOpenMenu={() => setMenu(true)}
+            radialMenuOpen={radialMenuOpen}
+            onRadialMenuClose={() => setRadialMenuOpen(false)}
+          />
+        ) : null}
         {pane === "trade" ? <PhoneTrade byProfit={byProfit} /> : null}
         {pane === "history" ? (
           <PhoneHistory
@@ -487,11 +635,11 @@ export function PhoneApp() {
             <button
               key={item.id}
               type="button"
-              className={`flex h-14 flex-col items-center justify-center gap-0.5 text-ui ${active ? "font-semibold text-accent" : "text-mute"}`}
+              className="flex h-14 flex-col items-center justify-center gap-0.5 text-sm font-normal text-ink"
               aria-label={item.id === "trade" ? "Trade" : undefined}
               onClick={() => setMobilePane(item.id)}
             >
-              <span className="relative">
+              <span className={`relative ${active ? "text-accent" : "text-[#595959]"}`}>
                 <Icon className="size-5" />
                 {item.id === "messages" && messages > 0 ? (
                   <span className="absolute -right-2 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-down px-1 text-tick text-on-down">
@@ -501,9 +649,13 @@ export function PhoneApp() {
               </span>
               {item.id === "trade" ? (
                 <span
-                  className={`rounded-full px-2 py-0.5 leading-none ${flat ? "bg-line text-mute" : floating > 0 ? "bg-line text-accent" : "bg-line text-down"}`}
+                  className={`rounded-full px-2 py-0.5 text-[13px] font-semibold leading-none ${flat ? "bg-line text-mute" : floating > 0 ? "bg-[#eaf2fb] text-accent" : "bg-[#fbeeed] text-down"}`}
                 >
-                  {hydrated ? mt5Money(floating) : "0.00"}
+                  {hydrated ? (
+                    <CountedText value={floating} initialValue={0} format={mt5Money} />
+                  ) : (
+                    "0.00"
+                  )}
                 </span>
               ) : (
                 item.label
@@ -677,7 +829,7 @@ function Quotes({
             ) : null}
             <button
               type="button"
-              className="grid min-h-20 w-full grid-cols-[40px_minmax(0,1fr)_minmax(0,0.9fr)_minmax(0,0.9fr)] items-center gap-x-1.5 px-3 py-2 text-left active:bg-raised"
+              className="grid min-h-[72px] w-full grid-cols-[40px_minmax(0,1fr)_minmax(0,0.9fr)_minmax(0,0.9fr)] items-center gap-x-1.5 px-3 py-1.5 text-left active:bg-raised"
               onClick={() => onPick(spec.id)}
             >
               <CurrencyFlags symbol={spec.id} />
@@ -693,7 +845,7 @@ function Quotes({
                   <span className="block text-data text-mute">No live quote</span>
                 )}
                 <span className="mt-0.5 flex items-center gap-1.5 whitespace-nowrap">
-                  <span className="text-[17px] font-semibold leading-5">{spec.id}</span>
+                  <span className="text-base font-bold leading-5">{spec.id}</span>
                   {held.length > 0 ? (
                     <span
                       aria-label={heldProfit >= 0 ? "Open profit" : "Open loss"}
@@ -896,7 +1048,15 @@ function UnionJack() {
   );
 }
 
-function PhoneChart({ onOpenMenu }: { onOpenMenu: () => void }) {
+function PhoneChart({
+  onOpenMenu,
+  radialMenuOpen,
+  onRadialMenuClose,
+}: {
+  onOpenMenu: () => void;
+  radialMenuOpen: boolean;
+  onRadialMenuClose: () => void;
+}) {
   const symbol = useTerminal((s) => s.symbol);
   const spec = getSymbol(symbol);
   const timeframe = useTerminal((s) => s.timeframe);
@@ -907,7 +1067,6 @@ function PhoneChart({ onOpenMenu }: { onOpenMenu: () => void }) {
   const setTool = useTerminal((s) => s.setTool);
   const indicators = useTerminal((s) => s.indicators);
   const toggleIndicator = useTerminal((s) => s.toggleIndicator);
-  const oneClick = useTerminal((s) => s.oneClick);
   const hydrated = useTerminal((s) => s.hydrated);
   const volumeBySymbol = useTerminal((s) => s.volumeBySymbol);
   const setSymbolVolume = useTerminal((s) => s.setSymbolVolume);
@@ -918,6 +1077,7 @@ function PhoneChart({ onOpenMenu }: { onOpenMenu: () => void }) {
   const [indi, setIndi] = useState(false);
   const [periods, setPeriods] = useState(false);
   const [symbolsOpen, setSymbolsOpen] = useState(false);
+  const [tradeStripOpen, setTradeStripOpen] = useState(true);
   void rev;
 
   useEffect(() => {
@@ -935,6 +1095,8 @@ function PhoneChart({ onOpenMenu }: { onOpenMenu: () => void }) {
   const feedLabel = describeFeed(feed);
   const feedBadge = feedBadgeText(feed);
   const live = hasUsableQuote(symbol);
+  const bidTick = useQuoteBlink(live ? quote?.bid : undefined, symbol, spec?.digits ?? 2);
+  const askTick = useQuoteBlink(live ? quote?.ask : undefined, symbol, spec?.digits ?? 2);
   const step = (spec?.defaultVolume ?? 0.1) >= 1 ? 0.1 : 0.01;
 
   const nudge = (dir: number) => {
@@ -943,186 +1105,202 @@ function PhoneChart({ onOpenMenu }: { onOpenMenu: () => void }) {
   };
 
   const trade = (side: "buy" | "sell") => {
-    if (!oneClick) {
-      openDialog({ type: "order", symbol });
-      return;
-    }
-    placeMarket({ symbol, side, volume, sl: null, tp: null, comment: "" });
+    placeMarket({
+      symbol,
+      side,
+      volume,
+      sl: null,
+      tp: null,
+      comment: "",
+      navigateToTrade: false,
+    });
   };
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-[#f7f7f7]">
+    <div className="relative flex h-full min-h-0 flex-col bg-[#f7f7f7]">
       <div className="relative h-16 shrink-0 border-b border-[#d4d4d4] bg-[#fbfbfb] text-[#4a4a4a]">
-        <button
-          type="button"
-          className="absolute inset-y-0 left-0 flex w-[11.3%] items-center justify-center"
-          aria-label="Menu"
-          onClick={onOpenMenu}
-        >
-          <Menu className="size-6" strokeWidth={2.1} />
-        </button>
-        <span
-          className={`absolute left-[12.3%] top-1/2 -translate-y-1/2 rounded px-1.5 py-0.5 text-[9px] font-semibold leading-none ${
-            feed.connected
-              ? "bg-up/10 text-up"
-              : feed.source !== "simulated"
-                ? "bg-down/10 text-down"
-                : "bg-[#d58e28]/10 text-[#b9781e]"
-          }`}
-          aria-label={feedLabel}
-          title={feedLabel}
-        >
-          {feedBadge}
-        </span>
-        <div className="absolute inset-y-0 left-[27.5%] right-0 grid grid-cols-5 items-center">
-          <button
-            type="button"
-            className="flex h-16 items-center justify-center"
-            aria-label="Crosshair"
-            onClick={() => setTool(tool === "cross" ? "hline" : "cross")}
-          >
-            <svg
-              viewBox="0 0 32 32"
-              className="size-[26px] translate-x-px"
-              fill="none"
-              stroke="#4a4a4a"
-              strokeWidth="2.4"
-              strokeLinecap="round"
-              aria-hidden="true"
+        {periods ? (
+          <div className="relative h-14">
+            {PHONE_PERIODS.map((period) => (
+              <button
+                key={period}
+                type="button"
+                className={`absolute top-0 h-full text-xs font-normal ${timeframe === period ? "text-accent" : "text-[#555]"}`}
+                style={{ left: `${PHONE_PERIOD_LEFT[period] ?? 0}%` }}
+                onClick={() => {
+                  setTimeframe(period);
+                  setPeriods(false);
+                }}
+              >
+                {period}
+              </button>
+            ))}
+            <button
+              type="button"
+              className="absolute right-6 top-0 flex h-full w-11 items-center justify-center text-[#555]"
+              aria-label="Settings"
+              onClick={() => openDialog({ type: "options" })}
             >
-              <path d="M16 4.5V10M16 22v5.5M4.5 16H10M22 16h5.5" />
-              <circle cx="16" cy="16" r="1.25" fill="#4a4a4a" stroke="none" />
-            </svg>
-          </button>
-          <button
-            type="button"
-            className="flex h-16 items-center justify-center"
-            aria-label="Indicators"
-            onClick={() => setIndi((open) => !open)}
-          >
-            <svg
-              viewBox="0 0 32 32"
-              className="size-6"
-              fill="none"
-              stroke="#4a4a4a"
-              strokeWidth="4.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
+              <Settings className="size-5" strokeWidth={2.1} />
+            </button>
+          </div>
+        ) : (
+          <>
+            <button
+              type="button"
+              className="absolute inset-y-0 left-0 flex w-[11.3%] items-center justify-center"
+              aria-label="Menu"
+              onClick={onOpenMenu}
             >
-              <path d="M7 15c2.5 0 2.5-7 5-7s3.5 15 7 15 3-10 6-10" />
-              <path d="M1 19l11-4M19 13l11.5-4M4 28l3-8M24 5l6-3" />
-            </svg>
-          </button>
+              <Menu className="size-6" strokeWidth={2.1} />
+            </button>
+            <span className="sr-only" aria-label={feedLabel}>
+              {feedBadge}
+            </span>
+            <div className="absolute inset-y-0 left-[27.5%] right-0 grid grid-cols-5 items-center">
+              <button
+                type="button"
+                className="flex h-16 items-center justify-center"
+                aria-label="Crosshair"
+                onClick={() => setTool(tool === "cross" ? "hline" : "cross")}
+              >
+                <svg
+                  viewBox="0 0 32 32"
+                  className="size-[26px] translate-x-px"
+                  fill="none"
+                  stroke="#4a4a4a"
+                  strokeWidth="2.4"
+                  strokeLinecap="round"
+                  aria-hidden="true"
+                >
+                  <path d="M16 4.5V10M16 22v5.5M4.5 16H10M22 16h5.5" />
+                  <circle cx="16" cy="16" r="1.25" fill="#4a4a4a" stroke="none" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                className="flex h-16 items-center justify-center"
+                aria-label="Indicators"
+                onClick={() => setIndi((open) => !open)}
+              >
+                <img
+                  src="/indicator-icon.png"
+                  alt=""
+                  className="size-6 object-contain"
+                  aria-hidden="true"
+                />
+              </button>
+              <button
+                type="button"
+                className="h-16 text-sm font-medium text-[#4a4a4a]"
+                aria-expanded={periods}
+                onClick={() => setPeriods((open) => !open)}
+              >
+                {timeframe}
+              </button>
+              <button
+                type="button"
+                className="flex h-16 items-center justify-center"
+                aria-label="Chart history"
+                onClick={() => setPeriods(true)}
+              >
+                <svg viewBox="0 0 32 32" className="size-8" fill="none" aria-hidden="true">
+                  <path d="M14.5 6.2a10 10 0 0 0 0 19.6" stroke="#d55047" strokeWidth="4.3" />
+                  <path d="M17.5 6.2a10 10 0 0 1 0 19.6" stroke="#4281d1" strokeWidth="4.3" />
+                  <path
+                    d="M16 10v6l4 4.5"
+                    stroke="#b8c0cb"
+                    strokeWidth="3.2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </button>
+              <button
+                type="button"
+                className="flex h-16 items-center justify-center"
+                aria-label={tradeStripOpen ? "Hide trade controls" : "Show trade controls"}
+                aria-expanded={tradeStripOpen}
+                onClick={() => setTradeStripOpen((open) => !open)}
+              >
+                <svg viewBox="0 0 34 32" className="size-9" fill="none" aria-hidden="true">
+                  <path d="M6 7h11v18H6a3 3 0 0 1-3-3V10a3 3 0 0 1 3-3Z" fill="#df5b52" />
+                  <path d="M17 7h11a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H17Z" fill="#4d82c4" />
+                  <path d="M17 7v18" stroke="#fff" strokeWidth="1.5" />
+                  <rect
+                    x="9.5"
+                    y="10.5"
+                    width="15"
+                    height="11"
+                    rx="5.5"
+                    fill="#fff"
+                    stroke="#e5e8e9"
+                    strokeWidth="0.6"
+                  />
+                  <rect x="12" y="13" width="10" height="6" rx="3" fill="#b9c3c8" />
+                </svg>
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+      {tradeStripOpen ? (
+        <div className="grid h-11 shrink-0 grid-cols-[28%_42%_30%] items-stretch border-b border-[#d4d4d4] bg-[#eef0f2]">
           <button
             type="button"
-            className="h-16 text-base font-medium text-[#4a4a4a]"
-            onClick={() => setPeriods(true)}
+            disabled={!hydrated || !live}
+            className={`relative isolate px-2 pt-1 text-left text-white ${hydrated && live ? "bg-[var(--color-quote-up)]" : "bg-[#b9bdc5]"}`}
+            onClick={() => trade("sell")}
           >
-            {timeframe}
+            <span
+              key={bidTick}
+              className={`pointer-events-none absolute inset-0 z-0 ${bidTick > 0 ? "phone-quote-blink" : ""}`}
+              aria-hidden="true"
+            />
+            <span className="relative z-10 block text-xs font-semibold">SELL</span>
+            <span className="relative z-10 block text-right font-semibold tabular-nums leading-5">
+              {quote && spec ? <PriceDigits value={quote.bid} digits={spec.digits} /> : "—"}
+            </span>
           </button>
+          <div className="flex items-center justify-center gap-1 bg-white text-[#333]">
+            <button
+              type="button"
+              className="flex size-12 items-center justify-center"
+              aria-label="Decrease volume"
+              onClick={() => nudge(-1)}
+            >
+              <ChevronDown className="size-6 text-[#333]" />
+            </button>
+            <span className="w-14 text-center text-base font-normal tabular-nums">
+              {Number(volume.toFixed(2)).toString()}
+            </span>
+            <button
+              type="button"
+              className="flex size-12 items-center justify-center"
+              aria-label="Increase volume"
+              onClick={() => nudge(1)}
+            >
+              <ChevronUp className="size-6 text-[#333]" />
+            </button>
+          </div>
           <button
             type="button"
-            className="flex h-16 items-center justify-center"
-            aria-label="Chart history"
-            onClick={() => setPeriods(true)}
+            disabled={!hydrated || !live}
+            className={`relative isolate px-2 pt-1 text-left text-white ${hydrated && live ? "bg-[var(--color-quote-up)]" : "bg-[#b9bdc5]"}`}
+            onClick={() => trade("buy")}
           >
-            <svg viewBox="0 0 32 32" className="size-8" fill="none" aria-hidden="true">
-              <path d="M14.5 6.2a10 10 0 0 0 0 19.6" stroke="#d55047" strokeWidth="4.3" />
-              <path d="M17.5 6.2a10 10 0 0 1 0 19.6" stroke="#4281d1" strokeWidth="4.3" />
-              <path
-                d="M16 10v6l4 4.5"
-                stroke="#b8c0cb"
-                strokeWidth="3.2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-          </button>
-          <button
-            type="button"
-            className="flex h-16 items-center justify-center"
-            aria-label="Tile chart"
-            onClick={() => setSymbolsOpen(true)}
-          >
-            <svg viewBox="0 0 34 32" className="size-9" fill="none" aria-hidden="true">
-              <path d="M6 7h11v18H6a3 3 0 0 1-3-3V10a3 3 0 0 1 3-3Z" fill="#df5b52" />
-              <path d="M17 7h11a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H17Z" fill="#4d82c4" />
-              <path d="M17 7v18" stroke="#fff" strokeWidth="1.5" />
-              <rect
-                x="9.5"
-                y="10.5"
-                width="15"
-                height="11"
-                rx="5.5"
-                fill="#fff"
-                stroke="#e5e8e9"
-                strokeWidth="0.6"
-              />
-              <rect x="12" y="13" width="10" height="6" rx="3" fill="#b9c3c8" />
-            </svg>
+            <span
+              key={askTick}
+              className={`pointer-events-none absolute inset-0 z-0 ${askTick > 0 ? "phone-quote-blink" : ""}`}
+              aria-hidden="true"
+            />
+            <span className="relative z-10 block text-xs font-semibold">BUY</span>
+            <span className="relative z-10 block text-right font-semibold tabular-nums leading-5">
+              {quote && spec ? <PriceDigits value={quote.ask} digits={spec.digits} /> : "—"}
+            </span>
           </button>
         </div>
-      </div>
-      <div className="grid h-11 shrink-0 grid-cols-[28%_42%_30%] items-stretch border-b border-[#d4d4d4] bg-[#eef0f2]">
-        <button
-          type="button"
-          disabled={!hydrated || !live}
-          className={`px-2 pt-1 text-left text-white ${hydrated && live ? "bg-[#e54d53]" : "bg-[#b9bdc5]"}`}
-          onClick={() => trade("sell")}
-        >
-          <span className="block text-xs font-semibold">SELL</span>
-          <span className="block text-right font-semibold tabular-nums leading-5">
-            {quote && spec ? (
-              <>
-                <span className="text-xl">{formatPrice(quote.bid, spec.digits).slice(0, -1)}</span>
-                <sup className="text-sm">{formatPrice(quote.bid, spec.digits).slice(-1)}</sup>
-              </>
-            ) : (
-              "—"
-            )}
-          </span>
-        </button>
-        <div className="flex items-center justify-center gap-1 bg-white text-[#333]">
-          <button
-            type="button"
-            className="flex size-8 items-center justify-center"
-            aria-label="Decrease volume"
-            onClick={() => nudge(-1)}
-          >
-            <ChevronDown className="size-6 text-[#707070]" />
-          </button>
-          <span className="w-14 text-center font-mono text-xl">
-            {Number(volume.toFixed(2)).toString()}
-          </span>
-          <button
-            type="button"
-            className="flex size-8 items-center justify-center"
-            aria-label="Increase volume"
-            onClick={() => nudge(1)}
-          >
-            <ChevronUp className="size-6 text-[#222]" />
-          </button>
-        </div>
-        <button
-          type="button"
-          disabled={!hydrated || !live}
-          className={`px-2 pt-1 text-left text-white ${hydrated && live ? "bg-[#e54d53]" : "bg-[#b9bdc5]"}`}
-          onClick={() => trade("buy")}
-        >
-          <span className="block text-xs font-semibold">BUY</span>
-          <span className="block text-right font-semibold tabular-nums leading-5">
-            {quote && spec ? (
-              <>
-                <span className="text-xl">{formatPrice(quote.ask, spec.digits).slice(0, -1)}</span>
-                <sup className="text-sm">{formatPrice(quote.ask, spec.digits).slice(-1)}</sup>
-              </>
-            ) : (
-              "—"
-            )}
-          </span>
-        </button>
-      </div>
+      ) : null}
       {indi ? (
         <ul className="shrink-0 border-b border-line bg-raised py-1">
           {INDICATORS.map((item) => (
@@ -1142,57 +1320,31 @@ function PhoneChart({ onOpenMenu }: { onOpenMenu: () => void }) {
         </ul>
       ) : null}
       <div className="min-h-0 flex-1">
-        <ChartPane chrome="phone" />
+        <ChartPane
+          chrome="phone"
+          radialMenuOpen={radialMenuOpen}
+          onRadialMenuClose={onRadialMenuClose}
+          onOpenSymbols={() => setSymbolsOpen(true)}
+        />
       </div>
-      {periods ? (
-        <div
-          className="mt5-scrim fixed inset-0 z-30 flex items-end"
-          onClick={() => setPeriods(false)}
-        >
-          <div
-            className="w-full border-t border-line bg-panel pb-safe"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <p className="border-b border-line px-4 py-3 text-ui font-medium">Periods</p>
-            <div className="grid grid-cols-4 gap-px bg-line">
-              {TIMEFRAMES.map((tf) => (
-                <button
-                  key={tf}
-                  type="button"
-                  className={`h-12 bg-panel font-mono text-data ${timeframe === tf ? "text-accent" : "text-ink"}`}
-                  onClick={() => {
-                    setTimeframe(tf);
-                    setPeriods(false);
-                  }}
-                >
-                  {tf}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-      ) : null}
       {symbolsOpen ? (
-        <div
-          className="mt5-scrim fixed inset-0 z-30 flex items-end"
-          onClick={() => setSymbolsOpen(false)}
-        >
+        <div className="fixed inset-0 z-30" onClick={() => setSymbolsOpen(false)}>
           <div
-            className="max-h-[70%] w-full overflow-auto border-t border-line bg-panel pb-safe"
+            className="absolute left-0 top-[160px] max-h-[70dvh] w-[90px] overflow-auto border border-[#d4d4d4] bg-white"
+            style={{ scrollbarWidth: "none" }}
             onClick={(event) => event.stopPropagation()}
           >
-            <p className="border-b border-line px-4 py-3 text-ui font-medium">Symbol</p>
-            {SYMBOLS.map((item) => (
+            {PHONE_SYMBOL_PICKER.map((item) => (
               <button
-                key={item.id}
+                key={item.label}
                 type="button"
-                className={`h-12 w-full border-b border-line px-4 text-left text-data ${item.id === symbol ? "text-accent" : "text-ink"}`}
+                className={`h-11 w-full border-b border-[#d4d4d4] px-6 text-left text-[11px] font-normal leading-4 last:border-b-0 ${item.id === symbol ? "text-accent" : "text-[#2878b9]"}`}
                 onClick={() => {
                   selectSymbol(item.id);
                   setSymbolsOpen(false);
                 }}
               >
-                {item.id}
+                {item.label}
               </button>
             ))}
           </div>
@@ -1213,9 +1365,64 @@ export function PhoneTrade({ byProfit }: { byProfit: boolean }) {
   const closeAll = useTerminal((s) => s.closeAll);
   const cancelOrder = useTerminal((s) => s.cancelOrder);
   const openDialog = useTerminal((s) => s.openDialog);
+  const selectSymbol = useTerminal((s) => s.selectSymbol);
+  const setMobilePane = useTerminal((s) => s.setMobilePane);
   const [more, setMore] = useState(false);
+  const [bulkTicket, setBulkTicket] = useState<number | null>(null);
   const [focus, setFocus] = useState<number | null>(null);
+  const [fullActions, setFullActions] = useState(false);
+  const longPressTimer = useRef<number | null>(null);
+  const longPressOrigin = useRef<{ x: number; y: number } | null>(null);
+  const longPressTriggered = useRef(false);
   void rev;
+
+  const clearLongPress = () => {
+    if (longPressTimer.current != null) {
+      window.clearTimeout(longPressTimer.current);
+      longPressTimer.current = null;
+    }
+    longPressOrigin.current = null;
+  };
+
+  useEffect(
+    () => () => {
+      if (longPressTimer.current != null) window.clearTimeout(longPressTimer.current);
+    },
+    [],
+  );
+
+  const startLongPress = (ticket: number, event: ReactPointerEvent<HTMLButtonElement>) => {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    clearLongPress();
+    longPressTriggered.current = false;
+    longPressOrigin.current = { x: event.clientX, y: event.clientY };
+    longPressTimer.current = window.setTimeout(() => {
+      longPressTriggered.current = true;
+      setFocus(ticket);
+      setFullActions(true);
+      longPressTimer.current = null;
+    }, 550);
+  };
+
+  const moveLongPress = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    const origin = longPressOrigin.current;
+    if (!origin) return;
+    if (Math.hypot(event.clientX - origin.x, event.clientY - origin.y) > 10) clearLongPress();
+  };
+
+  const openPosition = (ticket: number) => {
+    if (longPressTriggered.current) {
+      longPressTriggered.current = false;
+      return;
+    }
+    setFocus(ticket);
+    setFullActions(false);
+  };
+
+  const closePositionActions = () => {
+    setFocus(null);
+    setFullActions(false);
+  };
   if (!hydrated) return <p className="px-4 py-6 text-data text-mute">Restoring account…</p>;
   const metrics = accountMetrics(positions, market.quotes, balance, leverage);
   const hasOpenTrades = positions.length > 0;
@@ -1236,65 +1443,51 @@ export function PhoneTrade({ byProfit }: { byProfit: boolean }) {
     return floatingOf(b, market.quotes) - floatingOf(a, market.quotes);
   });
   const focused = focus == null ? null : (positions.find((pos) => pos.ticket === focus) ?? null);
+  const bulkPosition =
+    bulkTicket == null ? null : (positions.find((pos) => pos.ticket === bulkTicket) ?? null);
+  const focusedSpec = focused ? getSymbol(focused.symbol) : null;
+  const focusedDigits = focusedSpec?.digits ?? 2;
+  const focusedProfit = focused ? floatingOf(focused, market.quotes) : 0;
+  const focusedOpposite = focused
+    ? positions.find(
+        (pos) =>
+          pos.ticket !== focused.ticket &&
+          pos.symbol === focused.symbol &&
+          pos.side !== focused.side,
+      )
+    : null;
+
+  const closeMatching = (predicate: (position: (typeof positions)[number]) => boolean) => {
+    positions.filter(predicate).forEach((position) => closePosition(position.ticket));
+  };
 
   return (
     <div className="h-full overflow-auto scroll-thin bg-desk">
-      <div className="border-b border-line px-4 py-3">
+      <div className="border-b border-line px-4 py-2">
         {rows.map(([label, value]) => (
-          <div key={label} className="flex items-end gap-2 py-px text-base font-bold text-ink">
+          <div
+            key={label}
+            className="flex items-center gap-2 py-0.5 text-sm font-bold leading-5 text-ink"
+          >
             <span className="shrink-0">{label}</span>
-            <span className="mb-1 h-px min-w-4 flex-1 border-b border-dotted border-[#e1e1e1]" />
+            <span className="h-px min-w-4 flex-1 border-b border-dotted border-[#e1e1e1]" />
             <span className="shrink-0 tabular-nums">{value}</span>
           </div>
         ))}
       </div>
       {sorted.length > 0 ? (
-        <div className="flex h-10 items-center justify-between bg-raised px-4">
-          <h2 className="text-base font-semibold text-ink">Positions</h2>
+        <div className="flex h-8 items-center justify-between bg-raised px-3">
+          <h2 className="text-sm font-semibold text-mute">Positions</h2>
           <button
             type="button"
-            className="flex size-11 items-center justify-center text-mute"
+            className="flex h-full w-10 items-center justify-center text-mute"
             aria-label="Position actions"
-            onClick={() => setMore((open) => !open)}
+            onClick={() => {
+              setBulkTicket(sorted[0]?.ticket ?? null);
+              setMore((open) => !open);
+            }}
           >
             <MoreHorizontal className="size-5" />
-          </button>
-        </div>
-      ) : null}
-      {more ? (
-        <div className="border-b border-line bg-panel">
-          <button
-            type="button"
-            className="h-11 w-full px-4 text-left text-data text-down"
-            disabled={positions.length === 0}
-            onClick={() => {
-              closeAll("all");
-              setMore(false);
-            }}
-          >
-            Close all
-          </button>
-          <button
-            type="button"
-            className="h-11 w-full border-t border-line px-4 text-left text-data"
-            disabled={positions.length === 0}
-            onClick={() => {
-              closeAll("profit");
-              setMore(false);
-            }}
-          >
-            Close profitable
-          </button>
-          <button
-            type="button"
-            className="h-11 w-full border-t border-line px-4 text-left text-data"
-            disabled={positions.length === 0}
-            onClick={() => {
-              closeAll("loss");
-              setMore(false);
-            }}
-          >
-            Close losing
           </button>
         </div>
       ) : null}
@@ -1309,26 +1502,46 @@ export function PhoneTrade({ byProfit }: { byProfit: boolean }) {
             <li key={pos.ticket} className="border-b border-line">
               <button
                 type="button"
-                className="flex w-full items-start justify-between gap-3 px-4 py-3 text-left"
-                onClick={() => setFocus(pos.ticket)}
+                className="flex w-full items-center justify-between gap-3 px-3 py-[3px] text-left"
+                onPointerDown={(event) => startLongPress(pos.ticket, event)}
+                onPointerMove={moveLongPress}
+                onPointerUp={clearLongPress}
+                onPointerCancel={clearLongPress}
+                onPointerLeave={clearLongPress}
+                onContextMenu={(event) => {
+                  event.preventDefault();
+                  longPressTriggered.current = true;
+                  setFocus(pos.ticket);
+                  setFullActions(true);
+                }}
+                onClick={() => openPosition(pos.ticket)}
               >
                 <span className="min-w-0">
-                  <span className="block text-base font-semibold text-ink">
+                  <span className="block text-[14px] font-bold leading-[18px] text-ink">
                     {pos.symbol},{" "}
-                    <span className={pos.side === "buy" ? "text-accent" : "text-down"}>
-                      {pos.side}
-                    </span>{" "}
-                    {pos.volume.toFixed(2)}
+                    <span
+                      className={`font-medium ${pos.side === "buy" ? "text-accent" : "text-down"}`}
+                    >
+                      {pos.side} {pos.volume.toFixed(2)}
+                    </span>
                   </span>
-                  <span className="mt-1 block text-sm font-medium text-mute">
+                  <span className="mt-0.5 block text-[13px] font-medium leading-[18px] text-mute">
                     {mt5Grouped(pos.openPrice, digits)} →{" "}
-                    {now == null ? "—" : mt5Grouped(now, digits)}
+                    {now == null ? (
+                      "—"
+                    ) : (
+                      <CountedText
+                        value={now}
+                        initialValue={pos.openPrice}
+                        format={(value) => mt5Grouped(value, digits)}
+                      />
+                    )}
                   </span>
                 </span>
                 <span
-                  className={`shrink-0 text-lg font-semibold tabular-nums ${profit >= 0 ? "text-accent" : "text-down"}`}
+                  className={`shrink-0 text-base font-bold leading-5 tabular-nums ${profit >= 0 ? "text-accent" : "text-down"}`}
                 >
-                  {mt5Money(profit)}
+                  <CountedText value={profit} initialValue={0} format={mt5Money} />
                 </span>
               </button>
             </li>
@@ -1337,8 +1550,8 @@ export function PhoneTrade({ byProfit }: { byProfit: boolean }) {
       </ul>
       {orders.length > 0 ? (
         <>
-          <div className="flex h-10 items-center bg-raised px-4">
-            <h2 className="text-base font-semibold text-ink">Orders</h2>
+          <div className="flex h-8 items-center bg-raised px-3">
+            <h2 className="text-sm font-semibold text-mute">Orders</h2>
           </div>
           <ul>
             {orders.map((order) => {
@@ -1372,42 +1585,308 @@ export function PhoneTrade({ byProfit }: { byProfit: boolean }) {
           </ul>
         </>
       ) : null}
-      {focused ? (
-        <div className="mt5-scrim fixed inset-0 z-30 flex items-end" onClick={() => setFocus(null)}>
+      {more ? (
+        <div className="mt5-scrim fixed inset-0 z-30 flex items-end" onClick={() => setMore(false)}>
           <div
-            className="w-full border-t border-line bg-panel pb-safe"
+            className="max-h-[88dvh] w-full overflow-y-auto rounded-t-[24px] bg-white pb-safe text-[#1b1e1c]"
             onClick={(event) => event.stopPropagation()}
           >
-            <p className="border-b border-line px-4 py-3 text-ui font-medium">
-              {focused.symbol}, {focused.side} {focused.volume.toFixed(2)}
-            </p>
-            <button
-              type="button"
-              className="h-12 w-full px-4 text-left text-ui"
-              onClick={() => {
-                openDialog({ type: "modify-position", ticket: focused.ticket });
-                setFocus(null);
-              }}
-            >
-              Modify
-            </button>
-            <button
-              type="button"
-              className="h-12 w-full border-t border-line px-4 text-left text-ui text-down"
-              onClick={() => {
-                closePosition(focused.ticket);
-                setFocus(null);
-              }}
-            >
-              Close
-            </button>
-            <button
-              type="button"
-              className="h-12 w-full border-t border-line px-4 text-left text-ui text-mute"
-              onClick={() => setFocus(null)}
-            >
-              Cancel
-            </button>
+            <div className="flex items-start gap-3 px-5 pb-4 pt-5">
+              <button
+                type="button"
+                className="flex size-11 shrink-0 items-center justify-center text-[#555]"
+                aria-label="Back to position actions"
+                onClick={() => {
+                  setMore(false);
+                  if (bulkPosition) {
+                    setFocus(bulkPosition.ticket);
+                    setFullActions(true);
+                  }
+                }}
+              >
+                <ChevronLeft className="size-8" />
+              </button>
+              <div className="min-w-0 flex-1">
+                <p className="text-[20px] font-medium leading-7">Bulk Operations</p>
+                {bulkPosition ? (
+                  <p className="mt-1 truncate text-sm leading-5 text-[#555]">
+                    #{bulkPosition.ticket} {bulkPosition.side} {bulkPosition.volume.toFixed(2)}{" "}
+                    {bulkPosition.symbol}.s{" "}
+                    {mt5Grouped(
+                      bulkPosition.openPrice,
+                      getSymbol(bulkPosition.symbol)?.digits ?? 2,
+                    )}
+                  </p>
+                ) : null}
+              </div>
+              <button
+                type="button"
+                className="flex size-11 shrink-0 items-center justify-center text-[#555]"
+                aria-label="Close bulk operations"
+                onClick={() => setMore(false)}
+              >
+                <X className="size-8" strokeWidth={2} />
+              </button>
+            </div>
+            <div className="border-t border-[#e5e5e5]">
+              <button
+                type="button"
+                className="flex h-16 w-full items-center gap-5 px-5 text-left text-[17px] text-down"
+                disabled={positions.length === 0}
+                onClick={() => {
+                  closeAll("all");
+                  setMore(false);
+                }}
+              >
+                <ListChecks className="size-7 shrink-0" />
+                <span>Close All Positions</span>
+              </button>
+              <button
+                type="button"
+                className="flex h-16 w-full items-center gap-5 border-t border-[#e5e5e5] px-5 text-left text-[17px] text-[#555]"
+                disabled={positions.length === 0}
+                onClick={() => {
+                  closeAll("profit");
+                  setMore(false);
+                }}
+              >
+                <ArrowUpDown className="size-7 shrink-0" />
+                <span>Close Profitable Positions</span>
+              </button>
+              <button
+                type="button"
+                className="flex h-16 w-full items-center gap-5 border-t border-[#e5e5e5] px-5 text-left text-[17px] text-[#555]"
+                disabled={positions.length === 0}
+                onClick={() => {
+                  closeAll("loss");
+                  setMore(false);
+                }}
+              >
+                <ArrowUpDown className="size-7 shrink-0 rotate-180" />
+                <span>Close Losing Positions</span>
+              </button>
+              <button
+                type="button"
+                className="flex h-16 w-full items-center gap-5 border-t border-[#e5e5e5] px-5 text-left text-[17px] text-[#555]"
+                disabled={positions.length === 0}
+                onClick={() => {
+                  closeMatching((position) => position.side === "buy");
+                  setMore(false);
+                }}
+              >
+                <ArrowUpDown className="size-7 shrink-0" />
+                <span>Close Buy Positions</span>
+              </button>
+              {bulkPosition ? (
+                <>
+                  <button
+                    type="button"
+                    className="flex h-16 w-full items-center gap-5 border-t border-[#e5e5e5] px-5 text-left text-[17px] text-[#555]"
+                    onClick={() => {
+                      closeMatching((position) => position.symbol === bulkPosition.symbol);
+                      setMore(false);
+                    }}
+                  >
+                    <ChartCandlestick className="size-7 shrink-0" />
+                    <span>Close {bulkPosition.symbol}.s Positions</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="flex h-16 w-full items-center gap-5 border-t border-[#e5e5e5] px-5 text-left text-[17px] text-[#555]"
+                    onClick={() => {
+                      closeMatching(
+                        (position) =>
+                          position.symbol === bulkPosition.symbol && position.side === "buy",
+                      );
+                      setMore(false);
+                    }}
+                  >
+                    <ChartCandlestick className="size-7 shrink-0" />
+                    <span>Close {bulkPosition.symbol}.s Buy Positions</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="flex h-16 w-full items-center gap-5 border-t border-[#e5e5e5] px-5 text-left text-[17px] text-[#555]"
+                    onClick={() => {
+                      const opposite = positions.find(
+                        (position) =>
+                          position.ticket !== bulkPosition.ticket &&
+                          position.symbol === bulkPosition.symbol &&
+                          position.side !== bulkPosition.side,
+                      );
+                      closePosition(bulkPosition.ticket);
+                      if (opposite) closePosition(opposite.ticket);
+                      setMore(false);
+                    }}
+                  >
+                    <ScanLine className="size-7 shrink-0" />
+                    <span>Close by {bulkPosition.symbol}.s</span>
+                  </button>
+                </>
+              ) : null}
+            </div>
+          </div>
+        </div>
+      ) : null}
+      {focused ? (
+        <div className="mt5-scrim fixed inset-0 z-30 flex items-end" onClick={closePositionActions}>
+          <div className="w-full bg-panel pb-safe" onClick={(event) => event.stopPropagation()}>
+            {fullActions ? (
+              <div className="rounded-t-[24px] bg-white px-5 pb-5 pt-4 text-[#1b1e1c]">
+                <div className="flex items-start justify-between gap-4">
+                  <div className="min-w-0">
+                    <p className="text-[18px] font-bold leading-6">
+                      {focused.symbol}.s,{" "}
+                      <span
+                        className={`font-medium ${focused.side === "buy" ? "text-accent" : "text-down"}`}
+                      >
+                        {focused.side} {focused.volume.toFixed(2)}
+                      </span>
+                    </p>
+                    <p
+                      className={`mt-1 text-[18px] font-bold leading-6 tabular-nums ${focusedProfit >= 0 ? "text-accent" : "text-down"}`}
+                    >
+                      {mt5Money(focusedProfit)}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className="flex size-11 shrink-0 items-center justify-center text-[#555]"
+                    aria-label="Close position actions"
+                    onClick={closePositionActions}
+                  >
+                    <X className="size-8" strokeWidth={2} />
+                  </button>
+                </div>
+                <div className="mt-3 grid grid-cols-[72px_minmax(0,1fr)_72px_minmax(0,1fr)] gap-x-3 gap-y-2 text-sm leading-5 text-[#555]">
+                  <span>#{focused.ticket}</span>
+                  <span />
+                  <span className="text-right">Open:</span>
+                  <span className="text-right tabular-nums">{mt5Stamp(focused.openTime)}</span>
+                  <span>S/L:</span>
+                  <span className="tabular-nums">
+                    {focused.sl == null ? "—" : mt5Grouped(focused.sl, focusedDigits)}
+                  </span>
+                  <span className="text-right">Swap:</span>
+                  <span className="text-right tabular-nums">0.00</span>
+                  <span>T/P:</span>
+                  <span className="tabular-nums">
+                    {focused.tp == null ? "—" : mt5Grouped(focused.tp, focusedDigits)}
+                  </span>
+                  <span />
+                  <span />
+                </div>
+                <div className="mt-4 border-t border-[#e5e5e5]">
+                  <button
+                    type="button"
+                    className="flex h-16 w-full items-center gap-5 text-left text-[17px] text-[#555]"
+                    onClick={() => {
+                      closePosition(focused.ticket);
+                      closePositionActions();
+                    }}
+                  >
+                    <LogOut className="size-7 shrink-0 text-down" />
+                    <span>Close position</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="flex h-16 w-full items-center gap-5 border-t border-[#e5e5e5] text-left text-[17px] text-[#555]"
+                    disabled={!focusedOpposite}
+                    onClick={() => {
+                      if (!focusedOpposite) return;
+                      closePosition(focused.ticket);
+                      closePosition(focusedOpposite.ticket);
+                      closePositionActions();
+                    }}
+                  >
+                    <ScanLine className="size-7 shrink-0 text-[#555]" />
+                    <span>Close by</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="flex h-16 w-full items-center gap-5 border-t border-[#e5e5e5] text-left text-[17px] text-[#555]"
+                    onClick={() => {
+                      openDialog({ type: "modify-position", ticket: focused.ticket });
+                      closePositionActions();
+                    }}
+                  >
+                    <Settings className="size-7 shrink-0 text-[#555]" />
+                    <span>Modify position</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="flex h-16 w-full items-center gap-5 border-t border-[#e5e5e5] text-left text-[17px] text-[#555]"
+                    onClick={() => {
+                      openDialog({ type: "order", symbol: focused.symbol });
+                      closePositionActions();
+                    }}
+                  >
+                    <FilePlus className="size-7 shrink-0 text-[#555]" />
+                    <span>New order</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="flex h-16 w-full items-center gap-5 border-t border-[#e5e5e5] text-left text-[17px] text-[#555]"
+                    onClick={() => {
+                      selectSymbol(focused.symbol);
+                      setMobilePane("chart");
+                      closePositionActions();
+                    }}
+                  >
+                    <ChartCandlestick className="size-7 shrink-0 text-[#555]" />
+                    <span>Chart</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="flex h-16 w-full items-center justify-between border-t border-[#e5e5e5] text-left text-[17px] text-[#555]"
+                    onClick={() => {
+                      setBulkTicket(focused.ticket);
+                      setMore(true);
+                      closePositionActions();
+                    }}
+                  >
+                    <span className="flex items-center gap-5">
+                      <ListChecks className="size-7 shrink-0 text-[#555]" />
+                      <span>Bulk Operations</span>
+                    </span>
+                    <ChevronRight className="size-7 shrink-0 text-[#555]" />
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                <p className="border-b border-line px-4 py-3 text-ui font-medium">
+                  {focused.symbol}, {focused.side} {focused.volume.toFixed(2)}
+                </p>
+                <button
+                  type="button"
+                  className="h-12 w-full px-4 text-left text-ui"
+                  onClick={() => {
+                    openDialog({ type: "modify-position", ticket: focused.ticket });
+                    closePositionActions();
+                  }}
+                >
+                  Modify
+                </button>
+                <button
+                  type="button"
+                  className="h-12 w-full border-t border-line px-4 text-left text-ui text-down"
+                  onClick={() => {
+                    closePosition(focused.ticket);
+                    closePositionActions();
+                  }}
+                >
+                  Close
+                </button>
+                <button
+                  type="button"
+                  className="h-12 w-full border-t border-line px-4 text-left text-ui text-mute"
+                  onClick={closePositionActions}
+                >
+                  Cancel
+                </button>
+              </>
+            )}
           </div>
         </div>
       ) : null}
@@ -1457,7 +1936,7 @@ function PhoneHistory({
           <button
             key={id}
             type="button"
-            className={`h-12 flex-1 text-tick tracking-wide ${tab === id ? "border-b-2 border-accent text-ink" : "text-mute"}`}
+            className={`h-12 flex-1 text-sm font-medium tracking-wide ${tab === id ? "border-b-2 border-accent text-ink" : "text-mute"}`}
             onClick={() => setTab(id)}
           >
             {label}
@@ -1468,12 +1947,17 @@ function PhoneHistory({
         <EmptyHistory />
       ) : (
         <div className="min-h-0 flex-1 overflow-auto scroll-thin">
-          <div className="border-b border-line px-4 py-3">
+          <div className="border-b border-line px-4 py-2">
             {summary.map(([label, value]) => (
-              <div key={label} className="flex items-end gap-2 py-0.5 text-sm font-medium">
+              <div
+                key={label}
+                className="flex items-center gap-2 py-0.5 text-sm font-bold leading-5"
+              >
                 <span className="shrink-0 text-ink">{label}</span>
-                <span className="mb-1 h-px min-w-4 flex-1 border-b border-dotted border-faint" />
-                <span className={`shrink-0 tabular-nums ${moneyTone(value)}`}>
+                <span className="h-px min-w-4 flex-1 border-b border-dotted border-[#e1e1e1]" />
+                <span
+                  className={`shrink-0 tabular-nums ${["Profit:", "Balance:"].includes(label) && value > 0 ? "text-accent" : moneyTone(value)}`}
+                >
                   {mt5Money(value)}
                 </span>
               </div>
@@ -1485,27 +1969,27 @@ function PhoneHistory({
               return (
                 <li
                   key={`${deal.ticket}-${deal.closeTime}-${index}`}
-                  className="border-b border-line px-4 py-1.5"
+                  className="border-b border-line px-3 py-[3px]"
                 >
-                  <div className="flex items-start justify-between gap-3">
-                    <p className="min-w-0 text-sm leading-5 text-ink">
-                      <span className="font-semibold">{deal.symbol}</span>,{" "}
+                  <div className="flex items-center justify-between gap-3">
+                    <p className="min-w-0 text-[14px] leading-[18px] text-ink">
+                      <span className="font-bold">{deal.symbol}</span>,{" "}
                       <span
                         className={`font-medium ${deal.side === "buy" ? "text-accent" : "text-down"}`}
                       >
                         {deal.side} {deal.volume.toFixed(2)}
-                      </span>{" "}
+                      </span>
                     </p>
                     <p className="shrink-0 text-xs leading-4 text-mute">
                       {mt5Stamp(deal.closeTime)}
                     </p>
                   </div>
                   <div className="mt-0.5 flex items-start justify-between gap-3">
-                    <p className="text-sm font-medium leading-5 text-mute">
+                    <p className="text-[13px] font-medium leading-[18px] text-mute">
                       {mt5Grouped(deal.openPrice, digits)} → {mt5Grouped(deal.closePrice, digits)}
                     </p>
                     <p
-                      className={`shrink-0 text-sm font-semibold leading-5 tabular-nums ${moneyTone(deal.profit)}`}
+                      className={`shrink-0 text-sm font-bold leading-5 tabular-nums ${deal.profit < 0 ? "text-down" : deal.profit > 0 ? "text-accent" : "text-ink"}`}
                     >
                       {mt5Money(deal.profit)}
                     </p>
@@ -1552,7 +2036,7 @@ function EmptyHistory() {
           d="M58 34c4-12 13-18 26-18h88c13 0 22 6 26 18l29 83c3 8-2 13-10 13h-43c0 30-19 50-46 50s-46-20-46-50H42c-8 0-13-5-10-13l26-83Z"
         />
       </svg>
-      <p className="text-base text-[#bcbec1]">Empty history</p>
+      <p className="text-sm text-[#858585]">Empty history</p>
     </div>
   );
 }
@@ -1565,7 +2049,7 @@ function PhoneMessages() {
   return (
     <ul className="h-full overflow-auto scroll-thin">
       {journal.map((entry, index) => (
-        <li key={`${entry.time}-${index}`} className="border-b border-line px-4 py-3">
+        <li key={`${entry.time}-${index}`} className="border-b border-line px-3 py-2">
           <p className="text-tick text-faint">{formatStamp(entry.time)}</p>
           <p className={`mt-1 text-data ${entry.level === "error" ? "text-down" : "text-ink"}`}>
             {entry.text}
@@ -1630,11 +2114,7 @@ function PhoneMenu({
         onClick={(event) => event.stopPropagation()}
       >
         <div className="flex h-[109px] shrink-0 items-start border-b border-phone-menu-divider pl-[34px] pt-[16px]">
-          <img
-            src="/fbs-menu-logo.png"
-            alt="FBS"
-            className="size-[34px] shrink-0"
-          />
+          <img src="/fbs-menu-logo.png" alt="FBS" className="size-[34px] shrink-0" />
           <div className="ml-[26px] min-w-0">
             <p className="whitespace-nowrap text-[14px] font-normal leading-[18px] text-black">
               BRYANT GORDON

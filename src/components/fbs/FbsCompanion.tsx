@@ -6,25 +6,29 @@ import {
   Bot,
   CalendarDays,
   Check,
+  CircleDollarSign,
   CircleEllipsis,
   ChartLine,
   ClipboardList,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   FileText,
   Headset,
   Info,
   Plus,
+  QrCode,
   Search,
   Server,
   Settings,
+  SmartphoneNfc,
   Square,
   Star,
   Triangle,
   UserRound,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Dialogs } from "@/components/terminal/Dialogs";
 import { MarketRuntime } from "@/components/terminal/MarketRuntime";
 import { PositionsPage } from "@/components/terminal/PositionsPage";
@@ -33,7 +37,7 @@ import { formatMoney } from "@/lib/terminal/math";
 import { getSymbol, SYMBOLS, type Category } from "@/lib/terminal/symbols";
 import { useMarketRev, useTerminal } from "@/lib/terminal/store";
 import { accountMetrics } from "@/lib/terminal/trading";
-import type { PaperFundsDirection, PaperFundsTransaction } from "@/lib/terminal/types";
+import type { PaperFundsTransaction } from "@/lib/terminal/types";
 
 type Tab = "trade" | "positions" | "funds" | "more";
 type Group = "popular" | "all" | "favorites" | Category;
@@ -91,6 +95,156 @@ const FUNDS_HISTORY: { date: string; entries: FundsActivity[] }[] = [
   },
 ];
 
+type DepositMethod = {
+  title: string;
+  mark: string;
+  commission: string;
+  limit: string;
+};
+
+type WithdrawalMethod = DepositMethod & {
+  averageTime: string;
+  quickAccess?: boolean;
+  cryptoAsset?: CryptoWithdrawalAsset;
+};
+
+type CryptoWithdrawalAsset = "USDT" | "USDC" | "BTC" | "BNB" | "ETH" | "LTC";
+type CryptoWithdrawalMethod = WithdrawalMethod & { cryptoAsset: CryptoWithdrawalAsset };
+
+const DEPOSIT_METHODS: DepositMethod[] = [
+  { title: "Mobile Money", mark: "Mobile Money", commission: "0%", limit: "From 800 to 250000 KES" },
+  { title: "USDT (TRC20)", mark: "TRC20", commission: "Network fee only", limit: "From 5 USD" },
+  { title: "USDT (BEP20)", mark: "BEP20", commission: "Network fee only", limit: "From 5 USD" },
+  { title: "USDT (ERC20)", mark: "ERC20", commission: "Network fee only", limit: "From 5 USD" },
+  { title: "Skrill", mark: "Skrill", commission: "0%", limit: "From 12 to 500000 USD" },
+  { title: "Bitcoin", mark: "bitcoin", commission: "Network fee only", limit: "From 5 USD" },
+  { title: "USDC (BEP20)", mark: "BEP-20", commission: "Network fee only", limit: "From 5 USD" },
+  { title: "Binance Coin", mark: "BNB", commission: "Network fee only", limit: "From 5 USD" },
+  { title: "USDC (POLYGON)", mark: "POLYGON", commission: "Network fee only", limit: "From 5 USD" },
+  { title: "Ethereum", mark: "ethereum", commission: "Network fee only", limit: "From 5 USD" },
+  { title: "Litecoin", mark: "L", commission: "Network fee only", limit: "From 5 USD" },
+  { title: "USDC (ERC20)", mark: "ERC20", commission: "Network fee only", limit: "From 5 USD" },
+];
+
+const WITHDRAWAL_METHODS: WithdrawalMethod[] = [
+  {
+    title: "USDT (TRC20)",
+    mark: "TRC20",
+    commission: "0%",
+    averageTime: "15–20 min (max 48h)",
+    limit: "From 5 EUR",
+    quickAccess: true,
+    cryptoAsset: "USDT",
+  },
+  {
+    title: "M-PESA",
+    mark: "M-PESA",
+    commission: "0%",
+    averageTime: "15–20 min (max 48h)",
+    limit: "From 150 to 85000 KES",
+  },
+  {
+    title: "USDT (BEP20)",
+    mark: "BEP20",
+    commission: "0%",
+    averageTime: "15–20 min (max 48h)",
+    limit: "From 5 EUR",
+    cryptoAsset: "USDT",
+  },
+  {
+    title: "USDT (ERC20)",
+    mark: "ERC20",
+    commission: "0%",
+    averageTime: "15–20 min (max 48h)",
+    limit: "From 5 EUR",
+    cryptoAsset: "USDT",
+  },
+  {
+    title: "Skrill",
+    mark: "Skrill",
+    commission: "0%",
+    averageTime: "15–20 min (max 48h)",
+    limit: "From 10 to 50000 USD",
+  },
+  {
+    title: "Bitcoin",
+    mark: "bitcoin",
+    commission: "0%",
+    averageTime: "15–20 min (max 48h)",
+    limit: "From 5 EUR",
+    cryptoAsset: "BTC",
+  },
+  {
+    title: "USDC (BEP20)",
+    mark: "BEP-20",
+    commission: "0%",
+    averageTime: "15–20 min (max 48h)",
+    limit: "From 5 EUR",
+    cryptoAsset: "USDC",
+  },
+  {
+    title: "Airtel Money",
+    mark: "airtel",
+    commission: "0%",
+    averageTime: "15–20 min (max 48h)",
+    limit: "From 150 to 85000 KES",
+  },
+  {
+    title: "Binance Coin",
+    mark: "BNB",
+    commission: "0%",
+    averageTime: "15–20 min (max 48h)",
+    limit: "From 5 EUR",
+    cryptoAsset: "BNB",
+  },
+  {
+    title: "USDC (POLYGON)",
+    mark: "POLYGON",
+    commission: "0%",
+    averageTime: "15–20 min (max 48h)",
+    limit: "From 5 EUR",
+    cryptoAsset: "USDC",
+  },
+  {
+    title: "Ethereum",
+    mark: "ethereum",
+    commission: "0%",
+    averageTime: "15–20 min (max 48h)",
+    limit: "From 5 EUR",
+    cryptoAsset: "ETH",
+  },
+  {
+    title: "Litecoin",
+    mark: "L",
+    commission: "0%",
+    averageTime: "15–20 min (max 48h)",
+    limit: "From 5 EUR",
+    cryptoAsset: "LTC",
+  },
+  {
+    title: "NETELLER",
+    mark: "NETELLER",
+    commission: "0%",
+    averageTime: "5–7 min (max 48h)",
+    limit: "From 4 to 25000 USD",
+  },
+  {
+    title: "Option 6 - Visa",
+    mark: "VISA",
+    commission: "0%",
+    averageTime: "15–20 min (max 48h)",
+    limit: "From 2 to 4000 EUR",
+  },
+  {
+    title: "USDC (ERC20)",
+    mark: "ERC20",
+    commission: "0%",
+    averageTime: "15–20 min (max 48h)",
+    limit: "From 5 EUR",
+    cryptoAsset: "USDC",
+  },
+];
+
 const POPULAR = [
   "XAUUSD",
   "BTCUSD",
@@ -102,6 +256,13 @@ const POPULAR = [
   "GBPJPY",
   "AUDUSD",
 ];
+
+function isCryptoWithdrawalMethod(
+  method: WithdrawalMethod,
+): method is CryptoWithdrawalMethod {
+  return method.cryptoAsset !== undefined;
+}
+
 const GROUPS: { id: Group; label: string }[] = [
   { id: "popular", label: "Popular" },
   { id: "favorites", label: "Favorites" },
@@ -135,6 +296,12 @@ export function FbsCompanion() {
   const toast = useTerminal((state) => state.toast);
   const dismissToast = useTerminal((state) => state.dismissToast);
   const [tab, setTab] = useState<Tab>("trade");
+  const [depositMethodsOpen, setDepositMethodsOpen] = useState(false);
+  const [withdrawalMethodsOpen, setWithdrawalMethodsOpen] = useState(false);
+  const [selectedDepositMethod, setSelectedDepositMethod] = useState<DepositMethod | null>(null);
+  const [depositPaymentDetailsOpen, setDepositPaymentDetailsOpen] = useState(false);
+  const [selectedWithdrawalMethod, setSelectedWithdrawalMethod] =
+    useState<CryptoWithdrawalMethod | null>(null);
   const [accountSummaryOpen, setAccountSummaryOpen] = useState(false);
   const [group, setGroup] = useState<Group>("popular");
   const [groupOpen, setGroupOpen] = useState(false);
@@ -145,6 +312,7 @@ export function FbsCompanion() {
 
   const metrics = accountMetrics(positions, market.quotes, balance, leverage);
   const feed = market.feedStatus;
+  const fundsMethodsOpen = depositMethodsOpen || withdrawalMethodsOpen;
   const groupLabel = GROUPS.find((item) => item.id === group)?.label ?? "Popular";
   const filteredSymbols = useMemo(() => {
     const needle = query.trim().toUpperCase();
@@ -199,7 +367,9 @@ export function FbsCompanion() {
         <MarketRuntime source="fbs" />
         <header
           className={`shrink-0 px-4 ${
-            tab === "more"
+            fundsMethodsOpen
+              ? "hidden"
+              : tab === "more"
               ? "hidden"
               : tab === "trade"
                 ? accountSummaryOpen
@@ -322,12 +492,90 @@ export function FbsCompanion() {
           )}
         </header>
 
+        {fundsMethodsOpen ? (
+          <header className="relative flex h-14 shrink-0 items-center justify-between border-b border-[#e6e6e6] bg-white px-4 text-[#202124]">
+            <button
+              type="button"
+              aria-label={
+                depositMethodsOpen && depositPaymentDetailsOpen
+                  ? "Back to deposit details"
+                  : depositMethodsOpen && selectedDepositMethod
+                    ? "Back to deposit methods"
+                  : withdrawalMethodsOpen && selectedWithdrawalMethod
+                    ? "Back to withdrawal methods"
+                    : "Back to funds"
+              }
+              className="flex size-10 items-center justify-center"
+              onClick={() => {
+                if (depositMethodsOpen && depositPaymentDetailsOpen) {
+                  setDepositPaymentDetailsOpen(false);
+                  return;
+                }
+                if (depositMethodsOpen && selectedDepositMethod) {
+                  setSelectedDepositMethod(null);
+                  return;
+                }
+                if (withdrawalMethodsOpen && selectedWithdrawalMethod) {
+                  setSelectedWithdrawalMethod(null);
+                  return;
+                }
+                setDepositMethodsOpen(false);
+                setWithdrawalMethodsOpen(false);
+              }}
+            >
+              <ChevronLeft className="size-6" />
+            </button>
+            <h1 className="absolute left-1/2 -translate-x-1/2 text-base font-medium">
+              {withdrawalMethodsOpen ? "Withdrawal" : "Deposit"}
+            </h1>
+            <button
+              type="button"
+              aria-label={withdrawalMethodsOpen ? "Close withdrawal" : "Close deposit"}
+              className="flex size-10 items-center justify-center"
+              onClick={() => {
+                setDepositPaymentDetailsOpen(false);
+                setSelectedDepositMethod(null);
+                setSelectedWithdrawalMethod(null);
+                setDepositMethodsOpen(false);
+                setWithdrawalMethodsOpen(false);
+              }}
+            >
+              <X className="size-6" />
+            </button>
+          </header>
+        ) : null}
+
         <main
           className={`min-h-0 flex-1 ${
-            tab === "positions" ? "overflow-hidden" : "overflow-y-auto"
-          } ${tab === "trade" ? "fbs-trade-scroll" : tab === "funds" ? "fbs-funds-scroll" : ""}`}
+            fundsMethodsOpen
+              ? "overflow-y-auto bg-white"
+              : `${tab === "positions" ? "overflow-hidden" : "overflow-y-auto"} ${
+                  tab === "trade" ? "fbs-trade-scroll" : tab === "funds" ? "fbs-funds-scroll" : ""
+                }`
+          }`}
         >
-          {tab === "trade" ? (
+          {depositMethodsOpen ? (
+            selectedDepositMethod ? (
+              depositPaymentDetailsOpen ? (
+                <DepositPaymentDetailsScreen method={selectedDepositMethod} />
+              ) : (
+                <DepositDetailScreen
+                  method={selectedDepositMethod}
+                  onGetPaymentDetails={() => setDepositPaymentDetailsOpen(true)}
+                />
+              )
+            ) : (
+              <DepositMethodsScreen onSelectMethod={setSelectedDepositMethod} />
+            )
+          ) : null}
+          {withdrawalMethodsOpen ? (
+            selectedWithdrawalMethod ? (
+              <WithdrawalDetailScreen method={selectedWithdrawalMethod} />
+            ) : (
+              <WithdrawalMethodsScreen onSelectMethod={setSelectedWithdrawalMethod} />
+            )
+          ) : null}
+          {!fundsMethodsOpen && tab === "trade" ? (
             <TradeTab
               feedError={
                 feed.connected ? null : (feed.error ?? "The live quotes service is disconnected.")
@@ -355,13 +603,26 @@ export function FbsCompanion() {
               onOpenOrder={openOrder}
             />
           ) : null}
-          {tab === "positions" ? (
+          {!fundsMethodsOpen && tab === "positions" ? (
             <PositionsPage onGoToTrade={() => setTab("trade")} onOpenChart={openChart} />
           ) : null}
-          {tab === "funds" ? (
-            <FundsTab balance={balance} hasOpenPositions={positions.length > 0} metrics={metrics} />
+          {!fundsMethodsOpen && tab === "funds" ? (
+            <FundsTab
+              balance={balance}
+              hasOpenPositions={positions.length > 0}
+              metrics={metrics}
+              onOpenDeposit={() => {
+                setSelectedDepositMethod(null);
+                setDepositPaymentDetailsOpen(false);
+                setDepositMethodsOpen(true);
+              }}
+              onOpenWithdrawal={() => {
+                setSelectedWithdrawalMethod(null);
+                setWithdrawalMethodsOpen(true);
+              }}
+            />
           ) : null}
-          {tab === "more" ? (
+          {!fundsMethodsOpen && tab === "more" ? (
             <MoreTab
               onOpenMeridian={() => window.location.assign("/")}
               onReset={() => openDialog({ type: "reset" })}
@@ -379,35 +640,37 @@ export function FbsCompanion() {
           </div>
         ) : null}
 
-        <nav
-          aria-label="FBS companion sections"
-          className="grid shrink-0 grid-cols-4 border-t border-line bg-panel pb-safe"
-        >
-          <NavButton active={tab === "trade"} label="Trade" onClick={() => setTab("trade")}>
-            <span className="relative flex size-6 items-center justify-center">
-              <Square className="size-6" />
-              <ChartLine className="absolute size-4" />
-            </span>
-          </NavButton>
-          <NavButton
-            active={tab === "positions"}
-            label="Positions"
-            onClick={() => setTab("positions")}
+        {!fundsMethodsOpen ? (
+          <nav
+            aria-label="FBS companion sections"
+            className="grid shrink-0 grid-cols-4 border-t border-line bg-panel pb-safe"
           >
-            <ClipboardList className="size-6" />
-          </NavButton>
-          <NavButton
-            active={tab === "funds"}
-            activeClassName="text-fbs-funds-action"
-            label="Funds"
-            onClick={() => setTab("funds")}
-          >
-            <Banknote className="size-6" />
-          </NavButton>
-          <NavButton active={tab === "more"} label="More" onClick={() => setTab("more")}>
-            <CircleEllipsis className="size-6" />
-          </NavButton>
-        </nav>
+            <NavButton active={tab === "trade"} label="Trade" onClick={() => setTab("trade")}>
+              <span className="relative flex size-6 items-center justify-center">
+                <Square className="size-6" />
+                <ChartLine className="absolute size-4" />
+              </span>
+            </NavButton>
+            <NavButton
+              active={tab === "positions"}
+              label="Positions"
+              onClick={() => setTab("positions")}
+            >
+              <ClipboardList className="size-6" />
+            </NavButton>
+            <NavButton
+              active={tab === "funds"}
+              activeClassName="text-fbs-funds-action"
+              label="Funds"
+              onClick={() => setTab("funds")}
+            >
+              <Banknote className="size-6" />
+            </NavButton>
+            <NavButton active={tab === "more"} label="More" onClick={() => setTab("more")}>
+              <CircleEllipsis className="size-6" />
+            </NavButton>
+          </nav>
+        ) : null}
         <Dialogs />
       </div>
     </div>
@@ -702,42 +965,18 @@ function FundsTab({
   balance,
   hasOpenPositions,
   metrics,
+  onOpenDeposit,
+  onOpenWithdrawal,
 }: {
   balance: number;
   hasOpenPositions: boolean;
   metrics: ReturnType<typeof accountMetrics>;
+  onOpenDeposit: () => void;
+  onOpenWithdrawal: () => void;
 }) {
   const [showEquityInfo, setShowEquityInfo] = useState(false);
-  const [action, setAction] = useState<PaperFundsDirection | null>(null);
-  const [amount, setAmount] = useState("");
-  const [actionError, setActionError] = useState<string | null>(null);
   const [expandedActivity, setExpandedActivity] = useState<string | null>(null);
   const paperFundsTransactions = useTerminal((state) => state.paperFundsTransactions);
-  const transactPaperFunds = useTerminal((state) => state.transactPaperFunds);
-
-  const beginAction = (direction: PaperFundsDirection) => {
-    setAction(direction);
-    setAmount("");
-    setActionError(null);
-  };
-
-  const submitAction = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (!action) return;
-    if (!/^\d+(?:\.\d{1,2})?$/.test(amount)) {
-      setActionError("Enter a valid amount with up to 2 decimal places.");
-      return;
-    }
-
-    const result = transactPaperFunds(action, Number(amount));
-    if (!result.ok) {
-      setActionError(result.error);
-      return;
-    }
-    setAction(null);
-    setAmount("");
-    setActionError(null);
-  };
 
   const history = [...groupPaperFundsTransactions(paperFundsTransactions), ...FUNDS_HISTORY];
 
@@ -787,8 +1026,8 @@ function FundsTab({
         <button
           type="button"
           className="flex flex-col items-center justify-center gap-2 text-sm leading-5 text-white"
-          aria-label="Simulate a paper deposit"
-          onClick={() => beginAction("deposit")}
+          aria-label="Open deposit methods"
+          onClick={onOpenDeposit}
         >
           <span className="flex size-[30px] items-center justify-center rounded-full bg-white text-black">
             <Plus className="size-5" />
@@ -798,8 +1037,8 @@ function FundsTab({
         <button
           type="button"
           className="flex flex-col items-center justify-center gap-2 text-sm leading-5 text-white"
-          aria-label="Simulate a paper withdrawal"
-          onClick={() => beginAction("withdrawal")}
+          aria-label="Open withdrawal methods"
+          onClick={onOpenWithdrawal}
         >
           <span className="flex size-[30px] items-center justify-center rounded-full bg-white text-black">
             <ArrowUp className="size-5" />
@@ -807,68 +1046,6 @@ function FundsTab({
           Withdraw
         </button>
       </div>
-      {action ? (
-        <form
-          className="grid gap-3 rounded-2xl bg-raised p-4"
-          onSubmit={submitAction}
-          aria-label={`Paper ${action}`}
-        >
-          <div>
-            <h2 className="text-base font-medium">
-              {action === "deposit" ? "Paper deposit" : "Paper withdrawal"}
-            </h2>
-            <p className="mt-1 text-sm text-mute">Simulation only. No real money is moved.</p>
-          </div>
-          <label className="grid gap-1 text-sm text-mute">
-            Amount (USD)
-            <input
-              autoFocus
-              type="number"
-              min="0.01"
-              max={
-                action === "withdrawal" ? Math.max(0, Math.min(balance, metrics.free)) : undefined
-              }
-              step="0.01"
-              inputMode="decimal"
-              required
-              value={amount}
-              onChange={(event) => {
-                setAmount(event.target.value);
-                setActionError(null);
-              }}
-              className="h-11 w-full rounded-lg border border-line bg-desk px-3 text-base tabular-nums text-ink outline-none focus:border-link"
-            />
-          </label>
-          {action === "withdrawal" ? (
-            <p className="text-xs text-mute">
-              Available to withdraw: ${formatMoney(Math.max(0, Math.min(balance, metrics.free)))}
-            </p>
-          ) : null}
-          {actionError ? (
-            <p role="alert" className="text-sm text-down">
-              {actionError}
-            </p>
-          ) : null}
-          <div className="grid grid-cols-2 gap-3">
-            <button
-              type="button"
-              className="h-11 rounded-lg border border-line text-sm text-ink"
-              onClick={() => {
-                setAction(null);
-                setActionError(null);
-              }}
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="h-11 rounded-lg bg-fbs-funds-action text-sm font-medium text-white"
-            >
-              Confirm {action === "deposit" ? "deposit" : "withdrawal"}
-            </button>
-          </div>
-        </form>
-      ) : null}
       <div className="mt-5 space-y-4">
         {history.map((group) => (
           <section key={group.date}>
@@ -893,6 +1070,775 @@ function FundsTab({
         ))}
       </div>
     </section>
+  );
+}
+
+function DepositMethodsScreen({
+  onSelectMethod,
+}: {
+  onSelectMethod: (method: DepositMethod) => void;
+}) {
+  const [search, setSearch] = useState("");
+  const filteredMethods = DEPOSIT_METHODS.filter((method) =>
+    `${method.title} ${method.mark}`.toLowerCase().includes(search.trim().toLowerCase()),
+  );
+
+  return (
+    <section className="grid content-start gap-3 px-4 pb-6 pt-3 text-[#555]">
+      <FundsMethodsAccountCard />
+      <FundsMethodsSearch
+        label="Search deposit methods"
+        value={search}
+        onChange={setSearch}
+      />
+
+      {filteredMethods.length ? (
+        <div className="grid gap-2.5">
+          {filteredMethods.map((method) => (
+            <DepositMethodCard
+              key={method.title}
+              method={method}
+              onSelect={
+                method.title === "USDT (TRC20)" ? () => onSelectMethod(method) : undefined
+              }
+            />
+          ))}
+        </div>
+      ) : (
+        <p role="status" className="py-8 text-center text-sm text-[#666]">
+          No deposit methods match “{search}”.
+        </p>
+      )}
+
+      <p className="border-t border-[#d4d4d4] pt-4 text-sm leading-5 text-[#666]">
+        Paper account preview only. No real deposits or payments are processed.
+      </p>
+    </section>
+  );
+}
+
+function DepositMethodCard({
+  method,
+  onSelect,
+}: {
+  method: DepositMethod;
+  onSelect?: () => void;
+}) {
+  const content = (
+    <article className="min-h-[170px] rounded-2xl border border-[#d4d4d4] bg-white px-5 py-5">
+      <div className="mb-4 flex min-h-7 items-start justify-between gap-3">
+        <h2 className="text-lg font-bold leading-6 text-[#555]">{method.title}</h2>
+        <div className="inline-flex items-center gap-1">
+          <FundsMethodMark method={method} />
+          {onSelect ? <ChevronRight className="size-5 shrink-0 text-[#222]" /> : null}
+        </div>
+      </div>
+      <dl className="grid grid-cols-[120px_minmax(0,1fr)] gap-x-3 gap-y-1 text-[13px] leading-[18px]">
+        <dt>Commission</dt>
+        <dd>{method.commission}</dd>
+        <dt>Average time</dt>
+        <dd>Instantly</dd>
+        <dt>Payment system limit</dt>
+        <dd>{method.limit}</dd>
+      </dl>
+    </article>
+  );
+
+  return onSelect ? (
+    <button
+      type="button"
+      aria-label={`Open ${method.title} deposit details`}
+      className="block w-full text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#2871d9]"
+      onClick={onSelect}
+    >
+      {content}
+    </button>
+  ) : (
+    content
+  );
+}
+
+function DepositDetailScreen({
+  method,
+  onGetPaymentDetails,
+}: {
+  method: DepositMethod;
+  onGetPaymentDetails: () => void;
+}) {
+  const [minimumDetailsOpen, setMinimumDetailsOpen] = useState(false);
+
+  return (
+    <section className="grid content-start gap-3 px-4 pb-6 pt-3 text-[#555]">
+      <div className="mb-2 flex items-center gap-2 text-[#202124]">
+        <h2 className="text-xl font-bold leading-7">{method.title}</h2>
+        <Info className="size-5 shrink-0" aria-label={`About ${method.title}`} />
+      </div>
+
+      <FundsMethodsAccountCard />
+
+      <div className="flex items-start gap-4 rounded-2xl bg-[#fff0d6] px-4 py-4 text-[#684214]">
+        <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full border-[3px] border-current text-lg font-bold leading-none">
+          !
+        </span>
+        <p className="text-[15px] leading-[21px]">
+          The minimum deposit amount is 5 USD. If you deposit less than the minimum amount, your
+          funds will be lost.
+        </p>
+      </div>
+
+      <div className="flex items-start gap-4 rounded-2xl bg-[#fff0d6] px-4 py-4 text-[#684214]">
+        <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full border-[3px] border-current text-lg font-bold leading-none">
+          !
+        </span>
+        <p className="text-[15px] leading-[21px]">
+          Due to sanctions and compliance requirements, deposits and withdrawals made with HTX,
+          xRocket, MEXC, and other sanctioned wallets may be blocked by third-party payment
+          providers, and funds may be lost. Please use a different wallet or payment method.
+        </p>
+      </div>
+
+      <div className="overflow-hidden rounded-2xl bg-[#f3f3f3]">
+        <button
+          type="button"
+          aria-expanded={minimumDetailsOpen}
+          className="flex min-h-14 w-full items-center justify-between gap-3 px-4 text-left text-sm text-[#222]"
+          onClick={() => setMinimumDetailsOpen((open) => !open)}
+        >
+          You can deposit from 5.01 USDT.
+          <ChevronDown
+            className={`size-6 shrink-0 transition-transform ${minimumDetailsOpen ? "rotate-180" : ""}`}
+          />
+        </button>
+        {minimumDetailsOpen ? (
+          <p className="px-4 pb-4 text-sm leading-5 text-[#666]">
+            This paper account preview does not accept deposits or provide payment details.
+          </p>
+        ) : null}
+      </div>
+
+      <button
+        type="button"
+        className="min-h-16 w-full rounded-2xl bg-[#258f4f] px-4 text-base font-medium text-white transition-colors hover:bg-[#207c45] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#258f4f]"
+        onClick={onGetPaymentDetails}
+      >
+        Get payment details
+      </button>
+      <p className="border-t border-[#d4d4d4] pt-4 text-sm leading-5 text-[#666]">
+        Paper account preview only. No real deposits are processed.
+      </p>
+    </section>
+  );
+}
+
+function DepositPaymentDetailsScreen({ method }: { method: DepositMethod }) {
+  const [notice, setNotice] = useState("");
+
+  return (
+    <section className="grid content-start gap-4 px-4 pb-6 pt-3 text-[#555]">
+      <div className="mb-1 flex items-center gap-2 text-[#202124]">
+        <h2 className="text-xl font-bold leading-7">{method.title}</h2>
+        <Info className="size-5 shrink-0" aria-label={`About ${method.title}`} />
+      </div>
+
+      <div className="flex items-start gap-4 rounded-2xl bg-[#fff0d6] px-4 py-4 text-[#684214]">
+        <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full border-[3px] border-current text-lg font-bold leading-none">
+          !
+        </span>
+        <p className="text-[15px] leading-[21px]">
+          The minimum deposit amount is 5 USD. If you deposit less than the minimum amount, your
+          funds will be lost.
+        </p>
+      </div>
+
+      <div className="flex items-start gap-4 rounded-2xl bg-[#fff0d6] px-4 py-4 text-[#684214]">
+        <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full border-[3px] border-current text-lg font-bold leading-none">
+          !
+        </span>
+        <p className="text-[15px] leading-[21px]">
+          Deposit only in USDT using the TRC20 protocol. Transactions via other cryptocurrencies
+          and protocols will not be received, resulting in a loss of funds.
+        </p>
+      </div>
+
+      <div className="pt-2">
+        <h3 className="text-lg leading-6 text-[#222]">
+          Copy the address of your {method.title} wallet in FBS
+        </h3>
+        <p className="mt-2 text-sm leading-[21px] text-[#444]">
+          This paper preview has no live deposit address. Do not transfer funds; a real address
+          will only be available when payment processing is configured.
+        </p>
+      </div>
+
+      <div className="flex min-h-14 items-center gap-3 rounded-2xl bg-[#f3f3f3] px-4 py-3">
+        <span className="min-w-0 flex-1 truncate text-sm text-[#555]">
+          No live deposit address available
+        </span>
+        <button
+          type="button"
+          className="min-w-20 rounded-full bg-[#dce9fb] px-4 py-2 text-sm font-medium text-[#233650]"
+          onClick={() => setNotice("There is no live deposit address to copy in this paper preview.")}
+        >
+          COPY
+        </button>
+      </div>
+
+      <h3 className="pt-1 text-lg leading-6 text-[#222]">Or use QR code</h3>
+      <div className="flex min-h-[192px] items-center justify-center rounded-2xl border-2 border-[#d4d4d4] bg-white p-5">
+        <div className="relative grid size-40 place-items-center">
+          <QrCode className="size-40 text-[#111]" strokeWidth={1.7} aria-hidden="true" />
+        </div>
+      </div>
+      <p className="-mt-2 text-center text-xs text-[#666]">
+        No scannable deposit QR is available in this paper preview.
+      </p>
+
+      <button
+        type="button"
+        className="min-h-16 w-full rounded-2xl bg-[#258f4f] px-4 text-base font-medium text-white transition-colors hover:bg-[#207c45] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#258f4f]"
+        onClick={() => setNotice("This paper preview cannot verify deposits. No deposit was recorded.")}
+      >
+        Done, I have deposited
+      </button>
+      {notice ? (
+        <p role="status" className="text-center text-sm text-[#666]">
+          {notice}
+        </p>
+      ) : null}
+      <p className="border-t border-[#d4d4d4] pt-4 text-sm leading-5 text-[#666]">
+        Paper account preview only. No real deposits are processed.
+      </p>
+    </section>
+  );
+}
+
+function WithdrawalMethodsScreen({
+  onSelectMethod,
+}: {
+  onSelectMethod: (method: CryptoWithdrawalMethod) => void;
+}) {
+  const [search, setSearch] = useState("");
+  const [readBeforeOpen, setReadBeforeOpen] = useState(false);
+  const [quickAccessNotice, setQuickAccessNotice] = useState(false);
+  const filteredMethods = WITHDRAWAL_METHODS.filter((method) =>
+    `${method.title} ${method.mark}`.toLowerCase().includes(search.trim().toLowerCase()),
+  );
+
+  return (
+    <section className="grid content-start gap-3 px-4 pb-6 pt-3 text-[#555]">
+      <FundsMethodsAccountCard />
+      <FundsMethodsSearch
+        label="Search withdrawal methods"
+        value={search}
+        onChange={setSearch}
+      />
+
+      <div className="overflow-hidden rounded-2xl bg-[#f3f3f3]">
+        <button
+          type="button"
+          aria-expanded={readBeforeOpen}
+          className="flex min-h-12 w-full items-center justify-between px-4 text-left text-sm text-[#444]"
+          onClick={() => setReadBeforeOpen((open) => !open)}
+        >
+          Read before withdrawing
+          <ChevronDown className={`size-5 transition-transform ${readBeforeOpen ? "rotate-180" : ""}`} />
+        </button>
+        {readBeforeOpen ? (
+          <p className="px-4 pb-4 text-sm leading-5 text-[#666]">
+            This paper account preview does not send real withdrawals. Provider availability,
+            fees, and processing times can vary.
+          </p>
+        ) : null}
+      </div>
+
+      {filteredMethods.length ? (
+        <div className="grid gap-2">
+          {filteredMethods.map((method) => {
+            const cryptoMethod = isCryptoWithdrawalMethod(method) ? method : null;
+
+            return (
+              <div
+                key={method.title}
+                className="overflow-hidden rounded-2xl border border-[#d4d4d4]"
+              >
+                <WithdrawalMethodCard
+                  method={method}
+                  onSelect={
+                    cryptoMethod ? () => onSelectMethod(cryptoMethod) : undefined
+                  }
+                />
+                {method.quickAccess ? (
+                  <>
+                    <button
+                      type="button"
+                      className="flex min-h-8 w-full items-center justify-between bg-[#2871d9] px-4 text-left text-xs text-white"
+                      onClick={() => setQuickAccessNotice((shown) => !shown)}
+                    >
+                      Quick Access available. Set up now.
+                      <ChevronRight className="size-4" />
+                    </button>
+                    {quickAccessNotice ? (
+                      <p role="status" className="bg-white px-4 py-2 text-xs text-[#666]">
+                        Quick Access setup is not connected in this paper preview.
+                      </p>
+                    ) : null}
+                  </>
+                ) : null}
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <p role="status" className="py-8 text-center text-sm text-[#666]">
+          No withdrawal methods match “{search}”.
+        </p>
+      )}
+
+      <p className="border-t border-[#d4d4d4] pt-4 text-sm leading-5 text-[#666]">
+        Paper account preview only. No real withdrawals or payments are processed.
+      </p>
+    </section>
+  );
+}
+
+function WithdrawalMethodCard({
+  method,
+  onSelect,
+}: {
+  method: WithdrawalMethod;
+  onSelect?: () => void;
+}) {
+  const content = (
+    <article className="min-h-[143px] bg-white px-5 py-5">
+      <div className="mb-4 flex min-h-7 items-start justify-between gap-3">
+        <h2 className="text-base font-bold leading-6 text-[#555]">{method.title}</h2>
+        <div className="inline-flex items-center gap-1">
+          <FundsMethodMark method={method} />
+          {onSelect ? <ChevronRight className="size-5 shrink-0 text-[#222]" /> : null}
+        </div>
+      </div>
+      <dl className="grid grid-cols-[100px_minmax(0,1fr)] gap-x-3 gap-y-1 text-[12px] leading-[17px]">
+        <dt>Commission</dt>
+        <dd>{method.commission}</dd>
+        <dt>Average time</dt>
+        <dd>{method.averageTime}</dd>
+        <dt>Payment system limit</dt>
+        <dd>{method.limit}</dd>
+      </dl>
+    </article>
+  );
+
+  return onSelect ? (
+    <button
+      type="button"
+      aria-label={`Open ${method.title} withdrawal details`}
+      className="block w-full text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#2871d9]"
+      onClick={onSelect}
+    >
+      {content}
+    </button>
+  ) : (
+    content
+  );
+}
+
+function WithdrawalDetailScreen({ method }: { method: CryptoWithdrawalMethod }) {
+  const [walletAddress, setWalletAddress] = useState("");
+  const [amount, setAmount] = useState("");
+  const [restrictionOpen, setRestrictionOpen] = useState(false);
+  const [notice, setNotice] = useState("");
+  const numericAmount = Number(amount);
+  const validAmount = Number.isFinite(numericAmount) && numericAmount > 0;
+  const stablecoin = method.cryptoAsset === "USDT" || method.cryptoAsset === "USDC";
+  const marketSymbol =
+    method.cryptoAsset === "BTC"
+      ? "BTCUSD"
+      : method.cryptoAsset === "ETH"
+        ? "ETHUSD"
+        : undefined;
+  const quote = marketSymbol ? market.quotes[marketSymbol] : undefined;
+  const marketPrice =
+    marketSymbol && quote && hasUsableQuote(marketSymbol)
+      ? (quote.bid + quote.ask) / 2
+      : undefined;
+  const estimatedCryptoAmount = !validAmount
+    ? 0
+    : stablecoin
+      ? numericAmount
+      : marketPrice && marketPrice > 0
+        ? numericAmount / marketPrice
+        : null;
+  const estimateUnavailable = validAmount && estimatedCryptoAmount === null;
+  const estimatedAmount =
+    estimatedCryptoAmount === null
+      ? "—"
+      : estimatedCryptoAmount.toLocaleString("en-US", { maximumFractionDigits: 8 });
+
+  return (
+    <section className="grid content-start gap-3 px-4 pb-6 pt-3 text-[#555]">
+      <div className="mb-2 flex items-center gap-2 text-[#202124]">
+        <h2 className="text-xl font-bold leading-7">{method.title}</h2>
+        <Info className="size-5 shrink-0" aria-label={`About ${method.title}`} />
+      </div>
+
+      <FundsMethodsAccountCard />
+
+      <div className="flex items-start gap-4 rounded-2xl bg-[#fff0d6] px-4 py-4 text-[#684214]">
+        <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full border-[3px] border-current text-lg font-bold leading-none">
+          !
+        </span>
+        <p className="text-[15px] leading-[21px]">
+          Be careful when entering your wallet number. Keep in mind that a transaction is
+          irreversible.
+        </p>
+      </div>
+
+      <div className="flex items-start gap-4 rounded-2xl bg-[#fff0d6] px-4 py-4 text-[#684214]">
+        <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full border-[3px] border-current text-lg font-bold leading-none">
+          !
+        </span>
+        <p className="text-[15px] leading-[21px]">
+          Due to sanctions and compliance requirements, deposits and withdrawals made with HTX,
+          xRocket, MEXC, and other sanctioned wallets may be blocked by third-party payment
+          providers, and funds may be lost. Please use a different wallet or payment method.
+        </p>
+      </div>
+
+      <div className="flex min-h-16 items-center justify-between gap-3 rounded-2xl bg-[#f3f3f3] px-5 py-4 text-[#555]">
+        <div className="flex min-w-0 items-center gap-4">
+          <FundsMethodMark method={method} />
+          <span className="truncate text-base text-[#222]">{method.title}</span>
+        </div>
+        <ChevronRight className="size-6 shrink-0 text-[#222]" />
+      </div>
+
+      <input
+        type="text"
+        aria-label="Wallet address"
+        autoComplete="off"
+        placeholder="Wallet address"
+        value={walletAddress}
+        onChange={(event) => setWalletAddress(event.currentTarget.value)}
+        className="h-16 w-full rounded-2xl border border-[#d4d4d4] bg-white px-4 text-base text-[#333] outline-none placeholder:text-[#777] focus:border-[#777]"
+      />
+
+      <div className="overflow-hidden rounded-2xl bg-[#f3f3f3]">
+        <button
+          type="button"
+          aria-expanded={restrictionOpen}
+          className="flex min-h-14 w-full items-center justify-between gap-3 px-4 text-left text-sm text-[#222]"
+          onClick={() => setRestrictionOpen((open) => !open)}
+        >
+          You cannot use this method for withdrawal.
+          <ChevronDown
+            className={`size-6 shrink-0 transition-transform ${restrictionOpen ? "rotate-180" : ""}`}
+          />
+        </button>
+        {restrictionOpen ? (
+          <p className="px-4 pb-4 text-sm leading-5 text-[#666]">
+            This paper account preview does not validate wallet eligibility or process withdrawals.
+          </p>
+        ) : null}
+      </div>
+
+      <div className="flex h-16 items-center rounded-2xl border border-[#d4d4d4] bg-white px-4">
+        <input
+          type="number"
+          inputMode="decimal"
+          min="0"
+          step="any"
+          aria-label="Withdrawal amount in USD"
+          placeholder="Withdrawal amount"
+          value={amount}
+          onChange={(event) => {
+            setAmount(event.currentTarget.value);
+            setNotice("");
+          }}
+          className="min-w-0 flex-1 appearance-none bg-transparent text-base text-[#333] outline-none placeholder:text-[#777]"
+        />
+        <span className="border-l border-[#d4d4d4] pl-4 text-base font-medium text-[#222]">
+          USD
+        </span>
+      </div>
+
+      <div className="rounded-2xl bg-[#f3f3f3] px-5 py-5 text-[#222]">
+        <p className="text-2xl font-bold leading-8">
+          {estimatedAmount} {method.cryptoAsset}
+        </p>
+        <p className="mt-1 text-base leading-6">The approximate amount you get:</p>
+        {estimateUnavailable ? (
+          <p className="mt-1 text-xs text-[#666]">
+            A live conversion quote is not available for this asset.
+          </p>
+        ) : null}
+        <div className="my-5 border-t border-[#d4d4d4]" />
+        <dl className="grid gap-3 text-sm leading-5">
+          <div className="flex items-center justify-between gap-4">
+            <dt className="text-[#666]">Commission:</dt>
+            <dd>{method.commission}</dd>
+          </div>
+          <div className="flex items-center justify-between gap-4">
+            <dt className="text-[#666]">Processing time:</dt>
+            <dd className="text-right">{method.averageTime}</dd>
+          </div>
+        </dl>
+      </div>
+
+      <button
+        type="button"
+        className="min-h-16 w-full rounded-2xl bg-[#258f4f] px-4 text-base font-medium text-white transition-colors hover:bg-[#207c45] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#258f4f]"
+        onClick={() => setNotice("Paper account preview only. No withdrawal was submitted.")}
+      >
+        Confirm withdrawal
+      </button>
+      {notice ? (
+        <p role="status" className="text-center text-sm text-[#666]">
+          {notice}
+        </p>
+      ) : null}
+      <p className="border-t border-[#d4d4d4] pt-4 text-sm leading-5 text-[#666]">
+        Paper account preview only. No real withdrawals are processed.
+      </p>
+    </section>
+  );
+}
+
+function FundsMethodsAccountCard() {
+  const balance = useTerminal((state) => state.balance);
+
+  return (
+    <div className="flex min-h-20 items-center justify-between rounded-2xl bg-[#f3f3f3] px-5 py-4">
+      <div className="flex items-center gap-3">
+        <span className="flex size-12 shrink-0 items-center justify-center rounded-full bg-[#4e899b] text-[30px] font-medium leading-none text-white">
+          $
+        </span>
+        <div>
+          <p className="text-base font-bold leading-5 text-[#222]">${formatMoney(balance)}</p>
+          <p className="text-sm leading-5 text-[#666]">Standard&nbsp; 40231984</p>
+        </div>
+      </div>
+      <ChevronRight className="size-5 text-[#777]" />
+    </div>
+  );
+}
+
+function FundsMethodMark({ method }: { method: DepositMethod }) {
+  const mark = method.mark;
+  const tokenLogo = method.title.startsWith("USDC")
+    ? "/payment-methods/usdc.svg"
+    : "/payment-methods/usdt.svg";
+
+  if (mark === "M-PESA") {
+    return (
+      <span className="relative block h-[18px] w-[92px] overflow-hidden" aria-hidden="true">
+        <img
+          src="/payment-methods/mpesa.svg"
+          alt=""
+          className="absolute left-0 top-[-20px] h-[55px] w-[92px] max-w-none"
+        />
+      </span>
+    );
+  }
+
+  if (mark === "Mobile Money") {
+    return (
+      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#686868]">
+        <SmartphoneNfc className="size-6 text-[#30383a]" aria-hidden="true" />
+        Mobile Money
+      </span>
+    );
+  }
+
+  if (mark === "TRC20") {
+    return (
+      <span className="inline-flex items-center gap-1 text-sm text-[#737b7d]">
+        <img
+          src={tokenLogo}
+          alt=""
+          aria-hidden="true"
+          className="size-8 object-contain"
+        />
+        <img
+          src="/payment-methods/trx.svg"
+          alt=""
+          aria-hidden="true"
+          className="size-5 object-contain"
+        />
+        TRC20
+      </span>
+    );
+  }
+
+  if (mark === "BEP20" || mark === "BEP-20") {
+    return (
+      <span className="inline-flex items-center gap-1 text-sm text-[#737b7d]">
+        <img
+          src={tokenLogo}
+          alt=""
+          aria-hidden="true"
+          className="size-8 object-contain"
+        />
+        <img
+          src="/payment-methods/bnb.svg"
+          alt=""
+          aria-hidden="true"
+          className="size-5 object-contain"
+        />
+        {mark}
+      </span>
+    );
+  }
+
+  if (mark === "ERC20") {
+    return (
+      <span className="inline-flex items-center gap-1 text-sm text-[#737b7d]">
+        <img
+          src={tokenLogo}
+          alt=""
+          aria-hidden="true"
+          className="size-8 object-contain"
+        />
+        <img
+          src="/payment-methods/eth.svg"
+          alt=""
+          aria-hidden="true"
+          className="size-5 object-contain"
+        />
+        ERC20
+      </span>
+    );
+  }
+
+  if (mark === "POLYGON") {
+    return (
+      <span className="inline-flex items-center gap-1 text-sm text-[#737b7d]">
+        <img
+          src={tokenLogo}
+          alt=""
+          aria-hidden="true"
+          className="size-8 object-contain"
+        />
+        <img
+          src="/payment-methods/matic.svg"
+          alt=""
+          aria-hidden="true"
+          className="size-5 object-contain"
+        />
+        POLYGON
+      </span>
+    );
+  }
+
+  if (mark === "bitcoin") {
+    return (
+      <img
+        src="/payment-methods/btc.svg"
+        alt=""
+        aria-hidden="true"
+        className="size-9 object-contain"
+      />
+    );
+  }
+
+  if (mark === "ethereum") {
+    return (
+      <img
+        src="/payment-methods/eth.svg"
+        alt=""
+        aria-hidden="true"
+        className="size-8 object-contain"
+      />
+    );
+  }
+
+  if (mark === "BNB") {
+    return (
+      <img
+        src="/payment-methods/bnb.svg"
+        alt=""
+        aria-hidden="true"
+        className="size-8 object-contain"
+      />
+    );
+  }
+
+  if (mark === "L") {
+    return (
+      <img
+        src="/payment-methods/ltc.svg"
+        alt=""
+        aria-hidden="true"
+        className="size-9 object-contain"
+      />
+    );
+  }
+
+  if (mark === "VISA") {
+    return (
+      <img
+        src="/payment-methods/visa.svg"
+        alt=""
+        aria-hidden="true"
+        className="size-8 object-contain"
+      />
+    );
+  }
+
+  if (mark === "airtel") {
+    return (
+      <span className="inline-flex items-center gap-1 text-sm font-bold text-[#d8333a]">
+        <img
+          src="/payment-methods/airtel.svg"
+          alt=""
+          aria-hidden="true"
+          className="size-7 object-contain"
+        />
+        airtel
+      </span>
+    );
+  }
+
+  if (mark === "Skrill" || mark === "NETELLER") {
+    const logo = mark === "Skrill" ? "skrill.svg" : "neteller.svg";
+    return (
+      <img
+        src={`/payment-methods/${logo}`}
+        alt=""
+        aria-hidden="true"
+        className="h-5 w-[84px] object-contain"
+      />
+    );
+  }
+
+  return (
+    <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#737b7d]">
+      <CircleDollarSign className="size-7 text-[#4da994]" aria-hidden="true" />
+      {mark}
+    </span>
+  );
+}
+
+function FundsMethodsSearch({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <label className="flex h-10 items-center gap-3 rounded-full border border-[#d4d4d4] px-3 text-[#777]">
+      <Search className="size-5 shrink-0" />
+      <input
+        type="search"
+        aria-label={label}
+        placeholder="Search"
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        className="min-w-0 flex-1 bg-transparent text-sm text-[#444] outline-none placeholder:text-[#777]"
+      />
+    </label>
   );
 }
 

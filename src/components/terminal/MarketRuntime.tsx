@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
+import type { HubConnection } from "@microsoft/signalr";
 import { authEnabled } from "@/lib/auth/client";
 import { market } from "@/lib/terminal/engine";
+import { parseBiquoteStreamTick } from "@/lib/terminal/biquote";
 import {
   saveCompanionPaperAccount,
   saveSharedPaperAccount,
@@ -360,13 +362,32 @@ export function MarketRuntime({ source = "meridian" }: { source?: MarketRuntimeS
 
   useEffect(() => {
     let disposed = false;
+    let streamConnected = false;
     let inFlight = false;
     let retryDelay = 1000;
     let timeout: number | null = null;
     const controller = new AbortController();
+    const lastStreamUpdate = new Map<string, number>();
+    let connection: HubConnection | null = null;
+
+    const clearFallback = () => {
+      if (timeout === null) return;
+      window.clearTimeout(timeout);
+      timeout = null;
+    };
+
+    const scheduleFallback = (delay = retryDelay) => {
+      if (disposed || streamConnected || timeout !== null) return;
+      timeout = window.setTimeout(() => {
+        timeout = null;
+        void pollBiquote();
+      }, delay);
+    };
+
     const pollBiquote = async () => {
-      if (disposed || inFlight) return;
+      if (disposed || inFlight || streamConnected) return;
       inFlight = true;
+      const requestStartedAt = Date.now();
       try {
         const response = await fetch("/api/quotes", {
           cache: "no-store",
@@ -382,11 +403,22 @@ export function MarketRuntime({ source = "meridian" }: { source?: MarketRuntimeS
         }
         const parsed = parseLiveQuotesPayload(payload);
         if (!disposed) {
-          market.applyBiquoteQuotes(parsed.quotes, parsed.unavailable, parsed.error);
+          const quotes: Partial<Record<string, Quote>> = {};
+          for (const [symbol, quote] of Object.entries(parsed.quotes)) {
+            if ((lastStreamUpdate.get(symbol) ?? 0) < requestStartedAt) {
+              quotes[symbol] = quote;
+            }
+          }
+          const unavailable = parsed.unavailable.filter(
+            (symbol) => (lastStreamUpdate.get(symbol) ?? 0) < requestStartedAt,
+          );
+          if (Object.keys(quotes).length > 0) {
+            market.applyBiquoteQuotes(quotes, unavailable, parsed.error);
+          }
           retryDelay = 1000;
         }
       } catch (error) {
-        if (!disposed) {
+        if (!disposed && !streamConnected) {
           market.reportFeedError(
             error instanceof Error ? error.message : "Unable to read live quotes.",
           );
@@ -394,15 +426,96 @@ export function MarketRuntime({ source = "meridian" }: { source?: MarketRuntimeS
         }
       } finally {
         inFlight = false;
-        if (!disposed) timeout = window.setTimeout(() => void pollBiquote(), retryDelay);
+        scheduleFallback();
+      }
+    };
+
+    const applyStreamTick = (payload: unknown) => {
+      const tick = parseBiquoteStreamTick(payload);
+      if (!tick) return;
+      lastStreamUpdate.set(tick.symbol, Date.now());
+      const unavailable = market.feedStatus.unavailable.filter(
+        (symbol) => symbol !== tick.symbol,
+      );
+      market.applyBiquoteQuotes({ [tick.symbol]: tick.quote }, unavailable);
+    };
+
+    const subscribe = async () => {
+      if (!connection || disposed) return;
+      await connection.invoke(
+        "Subscribe",
+        SYMBOLS.map(({ id }) => id),
+      );
+      if (disposed) return;
+      streamConnected = true;
+      clearFallback();
+    };
+
+    const startStream = async () => {
+      try {
+        const { HubConnectionBuilder, LogLevel } = await import("@microsoft/signalr");
+        if (disposed) return;
+        const hub = new HubConnectionBuilder()
+          .withUrl("https://biquote.io/hubs/tick")
+          .withAutomaticReconnect({
+            nextRetryDelayInMilliseconds: ({ previousRetryCount }) =>
+              Math.min(1000 * 2 ** previousRetryCount, 15_000),
+          })
+          .configureLogging(LogLevel.Warning)
+          .build();
+        connection = hub;
+        hub.on("ReceiveTick", applyStreamTick);
+        hub.onreconnecting((error) => {
+          if (disposed) return;
+          streamConnected = false;
+          market.reportFeedError(
+            error
+              ? `Biquote stream reconnecting: ${error.message}`
+              : "Biquote stream reconnecting.",
+          );
+          scheduleFallback(0);
+        });
+        hub.onreconnected(() => {
+          void subscribe().catch((error: unknown) => {
+            if (disposed) return;
+            streamConnected = false;
+            market.reportFeedError(
+              error instanceof Error ? error.message : "Unable to resubscribe to Biquote.",
+            );
+            scheduleFallback(0);
+          });
+        });
+        hub.onclose((error) => {
+          if (disposed) return;
+          streamConnected = false;
+          market.reportFeedError(
+            error
+              ? `Biquote stream disconnected: ${error.message}`
+              : "Biquote stream disconnected.",
+          );
+          scheduleFallback(0);
+        });
+        await hub.start();
+        await subscribe();
+      } catch (error) {
+        if (disposed) return;
+        market.reportFeedError(
+          error instanceof Error
+            ? `Biquote stream unavailable: ${error.message}`
+            : "Biquote stream unavailable.",
+        );
+        scheduleFallback(0);
       }
     };
 
     void pollBiquote();
+    void startStream();
     return () => {
       disposed = true;
-      if (timeout !== null) window.clearTimeout(timeout);
+      clearFallback();
       controller.abort();
+      connection?.off("ReceiveTick", applyStreamTick);
+      if (connection) void connection.stop();
     };
   }, []);
 

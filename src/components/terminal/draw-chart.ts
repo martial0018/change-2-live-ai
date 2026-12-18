@@ -240,7 +240,7 @@ export function buildChartScene(args: {
   const volH = mainH * 0.18;
   const volumes: Rect[] = [];
   const candles: ChartScene["candles"] = [];
-  const bodyW = Math.max(1, slot * 0.68);
+  const bodyW = Math.max(1, slot * (args.phone ? 0.78 : 0.68));
   for (let i = 0; i < slots; i++) {
     const idx = start + i;
     if (idx < 0 || idx >= bars.length) continue;
@@ -494,6 +494,9 @@ export function drawChart(args: {
   tradeLines?: TradeEntryLine[];
 }): ChartGeometry | null {
   const { ctx, width, height, colors, chartType } = args;
+  const pixelRatio = Math.max(ctx.getTransform().a || 1, 1);
+  const snapPixel = (value: number) => Math.round(value * pixelRatio) / pixelRatio;
+  const snapStroke = (value: number) => (Math.floor(value * pixelRatio) + 0.5) / pixelRatio;
   ctx.clearRect(0, 0, width, height);
   ctx.fillStyle = colors.bg;
   ctx.fillRect(0, 0, width, height);
@@ -510,15 +513,19 @@ export function drawChart(args: {
     : "11px 'IBM Plex Mono', ui-monospace, monospace";
   const axisText = args.phone ? colors.ink : colors.faint;
   ctx.font = axisFont;
-  ctx.lineWidth = 1;
+  ctx.lineWidth = args.phone ? 1 / pixelRatio : 1;
   ctx.strokeStyle = colors.grid;
   for (const line of scene.hGrid) {
-    if (!args.phone) {
-      ctx.beginPath();
-      ctx.moveTo(0, Math.round(line.y) + 0.5);
-      ctx.lineTo(scene.plotWidth, Math.round(line.y) + 0.5);
-      ctx.stroke();
-    }
+    ctx.beginPath();
+    ctx.moveTo(
+      0,
+      args.phone ? snapStroke(line.y) : Math.round(line.y) + 0.5,
+    );
+    ctx.lineTo(
+      scene.plotWidth,
+      args.phone ? snapStroke(line.y) : Math.round(line.y) + 0.5,
+    );
+    ctx.stroke();
     paintLabel(ctx, line.label, scene.plotWidth + 6, line.y, axisText, "left", "middle");
   }
   for (const line of scene.vGrid) {
@@ -555,30 +562,48 @@ export function drawChart(args: {
   if (chartType === "line" && scene.line) {
     strokePath(ctx, scene.line, colors.ink, 1.6);
   } else if (chartType === "bar") {
-    ctx.lineWidth = 1.25;
+    ctx.lineWidth = args.phone ? 1 / pixelRatio : 1.25;
     for (const candle of scene.candles) {
       ctx.strokeStyle = candle.up ? colors.up : colors.down;
-      const yClose = candle.up ? candle.y : candle.y + candle.h;
-      const yOpen = candle.up ? candle.y + candle.h : candle.y;
+      const x = args.phone ? snapStroke(candle.cx) : candle.cx;
+      const yHigh = args.phone ? snapPixel(candle.yHigh) : candle.yHigh;
+      const yLow = args.phone ? snapPixel(candle.yLow) : candle.yLow;
+      const closeY = candle.up ? candle.y : candle.y + candle.h;
+      const openY = candle.up ? candle.y + candle.h : candle.y;
+      const yClose = args.phone ? snapStroke(closeY) : closeY;
+      const yOpen = args.phone ? snapStroke(openY) : openY;
       const tick = Math.max(2, candle.w * 0.45);
       ctx.beginPath();
-      ctx.moveTo(candle.cx, candle.yHigh);
-      ctx.lineTo(candle.cx, candle.yLow);
-      ctx.moveTo(candle.cx - tick, yOpen);
-      ctx.lineTo(candle.cx, yOpen);
-      ctx.moveTo(candle.cx, yClose);
-      ctx.lineTo(candle.cx + tick, yClose);
+      ctx.moveTo(x, yHigh);
+      ctx.lineTo(x, yLow);
+      ctx.moveTo(args.phone ? snapPixel(x - tick) : x - tick, yOpen);
+      ctx.lineTo(x, yOpen);
+      ctx.moveTo(x, yClose);
+      ctx.lineTo(args.phone ? snapPixel(x + tick) : x + tick, yClose);
       ctx.stroke();
     }
   } else {
+    ctx.lineWidth = args.phone ? 1 / pixelRatio : 1;
     for (const candle of scene.candles) {
       ctx.strokeStyle = candle.up ? colors.up : colors.down;
+      const x = args.phone ? snapStroke(candle.cx) : candle.cx;
+      const yHigh = args.phone ? snapPixel(candle.yHigh) : candle.yHigh;
+      const yLow = args.phone ? snapPixel(candle.yLow) : candle.yLow;
       ctx.beginPath();
-      ctx.moveTo(candle.cx, candle.yHigh);
-      ctx.lineTo(candle.cx, candle.yLow);
+      ctx.moveTo(x, yHigh);
+      ctx.lineTo(x, yLow);
       ctx.stroke();
       ctx.fillStyle = candle.up ? colors.up : colors.down;
-      ctx.fillRect(candle.x, candle.y, candle.w, candle.h);
+      const left = args.phone ? snapPixel(candle.x) : candle.x;
+      const right = args.phone ? snapPixel(candle.x + candle.w) : candle.x + candle.w;
+      const top = args.phone ? snapPixel(candle.y) : candle.y;
+      const bottom = args.phone ? snapPixel(candle.y + candle.h) : candle.y + candle.h;
+      ctx.fillRect(
+        left,
+        top,
+        Math.max(1 / pixelRatio, right - left),
+        Math.max(1 / pixelRatio, bottom - top),
+      );
     }
   }
 

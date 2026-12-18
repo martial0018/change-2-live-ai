@@ -98,6 +98,10 @@
     animation: quote-down 320ms ease-out;
   }
 
+  .phone-quote-blink {
+    animation: phone-quote-blink 260ms steps(1, end);
+  }
+
   [data-separator] {
     background: var(--color-line);
   }
@@ -127,21 +131,35 @@
   }
 }
 
+@keyframes phone-quote-blink {
+  0%,
+  100% {
+    background: var(--color-quote-up);
+  }
+  50% {
+    background: var(--color-quote-down);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .flash-up,
-  .flash-down {
+  .flash-down,
+  .phone-quote-blink {
     animation: none;
   }
 }
 
 /* MetaTrader 5 Android light skin. Scoped so the desktop desk stays dark. */
 .mt5-phone {
+  --text-tick: 0.75rem;
+  --text-data: 0.8125rem;
+  --text-ui: 0.875rem;
   --color-desk: #ffffff;
   --color-panel: #ffffff;
-  --color-raised: #f3f5f7;
-  --color-line: #e4e4e4;
-  --color-ink: #1a1a1a;
-  --color-mute: #8d8d8d;
+  --color-raised: #f7f7f7;
+  --color-line: #e5e5e5;
+  --color-ink: #111111;
+  --color-mute: #858585;
   --color-faint: #a3a3a3;
   --color-up: #2e7d32;
   --color-down: #e53935;
@@ -162,15 +180,15 @@
   --color-panel: #ffffff;
   --color-raised: #f7f7f7;
   --color-line: #e5e5e5;
-  --color-ink: #171717;
-  --color-mute: #888888;
-  --color-faint: #bdbdbd;
+  --color-ink: #111111;
+  --color-mute: #858585;
+  --color-faint: #a3a3a3;
   --color-down: #e53935;
-  --color-up: #42a5f5;
-  --color-accent: #348be3;
+  --color-up: #2e7d32;
+  --color-accent: #1e88e5;
   --color-on-accent: #ffffff;
   background: #ffffff;
-  color: #171717;
+  color: #111111;
 }
 
 .fbs-phone {
@@ -239,4 +257,3 @@
 .mt5-menu-scrim {
   background-color: rgb(0 0 0 / 60%);
 }
-

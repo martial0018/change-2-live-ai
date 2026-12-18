@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { SYMBOLS } from "./symbols.ts";
-import { parseBiquoteLatest } from "./biquote.ts";
+import { parseBiquoteLatest, parseBiquoteStreamTick } from "./biquote.ts";
 
 const now = Date.parse("2026-12-14T12:15:00Z");
 
@@ -70,4 +70,38 @@ test("rejects stale, closed, malformed, crossed, and unsupported quotes", () => 
   assert.equal(result.unavailable.includes("BTCUSD"), false);
   assert.equal(result.unavailable.includes("UNKNOWN"), false);
   assert.equal(result.unavailable.includes("EURUSD"), true);
+});
+
+test("parses live stream ticks without requiring REST-only freshness metadata", () => {
+  const result = parseBiquoteStreamTick(
+    {
+      symbol: "XAUUSD",
+      bid: 3677.652,
+      ask: 3677.792,
+      timestamp: new Date(now - 1000).toISOString(),
+    },
+    now,
+  );
+
+  assert.deepEqual(result, {
+    symbol: "XAUUSD",
+    quote: { bid: 3677.652, ask: 3677.792, time: now - 1000 },
+  });
+});
+
+test("rejects stale and unsupported stream ticks", () => {
+  assert.equal(
+    parseBiquoteStreamTick(
+      { symbol: "XAUUSD", bid: 3677, ask: 3678, timestamp: new Date(now - 301_000).toISOString() },
+      now,
+    ),
+    null,
+  );
+  assert.equal(
+    parseBiquoteStreamTick(
+      { symbol: "UNKNOWN", bid: 1, ask: 2, timestamp: new Date(now).toISOString() },
+      now,
+    ),
+    null,
+  );
 });

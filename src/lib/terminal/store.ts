@@ -56,6 +56,7 @@ type MarketRequest = {
   sl: number | null;
   tp: number | null;
   comment: string;
+  navigateToTrade?: boolean;
 };
 
 type PendingRequest = {
@@ -350,7 +351,7 @@ export const useTerminal = create<TerminalState>()(
           volumeBySymbol: { ...s.volumeBySymbol, [req.symbol]: volume },
           toast: text,
           toolboxTab: "trade",
-          mobilePane: "trade",
+          mobilePane: req.navigateToTrade === false ? s.mobilePane : "trade",
           journal: [logEntry(text, "trade"), ...s.journal].slice(0, 200),
         }));
         return { ok: true };
