@@ -1,0 +1,43 @@
+name: Update Android APKs
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-upload:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Build all APK flavors
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew \
+            :app:assembleFbsDebug \
+            :app:assembleMeridianDebug \
+            :app:assembleVantexDebug
+
+      - name: Replace APK release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload android-apks-v1.0.0 \
+            android/app/build/outputs/named-apk/FBS.apk \
+            android/app/build/outputs/named-apk/MetaTrader-5.apk \
+            android/app/build/outputs/named-apk/Vantex-AI-Scalper-Bot.apk \
+            --clobber
