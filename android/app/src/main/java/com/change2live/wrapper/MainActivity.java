@@ -32,12 +32,26 @@ public final class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        getWindow().setStatusBarColor(Color.rgb(8, 15, 13));
-        getWindow().setNavigationBarColor(Color.rgb(8, 15, 13));
+        boolean meridian = "meridian".equals(BuildConfig.FLAVOR);
+        int darkChrome = Color.rgb(8, 15, 13);
+        int statusBarColor = meridian ? Color.WHITE : darkChrome;
+        boolean lightNavigationBar = meridian && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O;
+        int navigationBarColor = lightNavigationBar ? Color.WHITE : darkChrome;
+        getWindow().setStatusBarColor(statusBarColor);
+        getWindow().setNavigationBarColor(navigationBarColor);
+        int systemUiVisibility = 0;
+        if (meridian && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            systemUiVisibility |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+        }
+        if (lightNavigationBar) {
+            systemUiVisibility |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        }
+        getWindow().getDecorView().setSystemUiVisibility(systemUiVisibility);
 
         FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(meridian ? Color.WHITE : darkChrome);
         webView = new WebView(this);
-        webView.setBackgroundColor(Color.rgb(8, 15, 13));
+        webView.setBackgroundColor(meridian ? Color.WHITE : darkChrome);
 
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);

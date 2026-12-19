@@ -190,7 +190,7 @@ export function MenuBar() {
           </div>
         ))}
       </nav>
-      <div className="ml-auto truncate text-tick text-mute">Paper · 1:{leverage}</div>
+      <div className="ml-auto truncate text-tick text-mute">Leverage · 1:{leverage}</div>
       <span className="sr-only">Chart type {chartType as ChartType}</span>
     </header>
   );

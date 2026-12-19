@@ -568,7 +568,7 @@ export function ChartPane({
             role="status"
             title={currentHistory.message}
           >
-            Historical data unavailable; showing simulated bars.
+            Historical data unavailable; showing generated bars.
           </p>
         ) : null}
         {chrome === "phone" && spec ? (

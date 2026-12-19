@@ -4,7 +4,7 @@ import { FbsCompanion } from "@/components/fbs/FbsCompanion";
 
 export const Route = createFileRoute("/fbs")({
   head: () => ({
-    meta: [{ title: "FBS Paper Companion" }],
+    meta: [{ title: "FBS Companion" }],
   }),
   component: FbsPage,
 });

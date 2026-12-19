@@ -32,8 +32,8 @@ export function StatusBar() {
           ? "FBS MT5"
           : "FBS MT5 disconnected"
         : feed.error
-          ? "Simulated prices · live data offline"
-          : "Simulated prices";
+          ? "Indicative prices · live data offline"
+          : "Indicative prices";
 
   return (
     <footer className="hidden shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-t border-line bg-panel px-2 py-1 text-tick md:flex">

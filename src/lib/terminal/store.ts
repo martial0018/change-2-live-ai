@@ -18,7 +18,13 @@ import {
   validatePendingPrice,
   validateStops,
 } from "@/lib/terminal/trading";
-import { createStoppedVantexBot, type VantexBotState } from "@/lib/terminal/shared-account";
+import { preparePaperFundsTransaction } from "@/lib/terminal/paper-funds";
+import {
+  createStoppedVantexBot,
+  MAX_HISTORY_DEALS,
+  vantexBotSchema,
+  type VantexBotState,
+} from "@/lib/terminal/shared-account";
 import {
   START_BALANCE,
   START_TICKET,
@@ -158,6 +164,10 @@ const memoryStorage = {
   removeItem: () => {},
 };
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 export const useTerminal = create<TerminalState>()(
   persist(
     (set, get) => ({
@@ -193,7 +203,7 @@ export const useTerminal = create<TerminalState>()(
       markHydrated: () => {
         if (get().hydrated) return;
         const entry = logEntry(
-          "Paper server connected. Quotes are simulated — this desk is not a live brokerage.",
+          "Trading server connected. Quotes may be live or indicative; this desk is not a live brokerage.",
           "info",
         );
         set((s) => ({ hydrated: true, journal: [entry, ...s.journal].slice(0, 200) }));
@@ -230,50 +240,24 @@ export const useTerminal = create<TerminalState>()(
         })),
       setLeverage: (leverage) => set({ leverage, toast: `Leverage set to 1:${leverage}` }),
       transactPaperFunds: (direction, amount) => {
-        const cents = Math.round(amount * 100);
-        if (!Number.isFinite(amount) || cents <= 0 || Math.abs(amount * 100 - cents) > 1e-7) {
-          return { ok: false, error: "Enter an amount greater than zero with up to 2 decimals." };
-        }
-
         const state = get();
-        const amountInDollars = cents / 100;
-        if (direction === "withdrawal") {
-          const metrics = accountMetrics(
-            state.positions,
-            market.quotes,
-            state.balance,
-            state.leverage,
-          );
-          const available = Math.max(0, Math.min(state.balance, metrics.free));
-          if (amountInDollars > available) {
-            return {
-              ok: false,
-              error: `You can withdraw up to $${formatMoney(available)} from free margin.`,
-            };
-          }
-        }
+        const result = preparePaperFundsTransaction(state, direction, amount, market.quotes);
+        if (!result.ok) return { ok: false, error: result.error };
 
-        const createdAt = Date.now();
-        const transaction: PaperFundsTransaction = {
-          id: `${createdAt}-${state.paperFundsTransactions.length}`,
-          createdAt,
-          direction,
-          amount: amountInDollars,
-        };
-        const nextBalance =
-          direction === "deposit"
-            ? state.balance + amountInDollars
-            : state.balance - amountInDollars;
+        const amountInDollars = result.transaction.amount;
         const actionLabel = direction === "deposit" ? "deposit" : "withdrawal";
         const entry = logEntry(
-          `Paper ${actionLabel} of $${formatMoney(amountInDollars)} completed.`,
+          `Account ${actionLabel} of $${formatMoney(amountInDollars)} recorded.`,
           "info",
         );
 
         set((current) => ({
-          balance: nextBalance,
-          paperFundsTransactions: [transaction, ...current.paperFundsTransactions].slice(0, 100),
-          toast: `Paper ${actionLabel} completed`,
+          balance: result.balance,
+          paperFundsTransactions: [result.transaction, ...current.paperFundsTransactions].slice(
+            0,
+            100,
+          ),
+          toast: `${actionLabel} recorded`,
           journal: [entry, ...current.journal].slice(0, 200),
         }));
         return { ok: true };
@@ -362,7 +346,7 @@ export const useTerminal = create<TerminalState>()(
           set({ toast: error });
           return { ok: false, error };
         };
-        if (!Number.isFinite(pips)) return fail("Simulated close pips are invalid.");
+        if (!Number.isFinite(pips)) return fail("Trade close values are invalid.");
         const position = get().positions.find((item) => item.ticket === ticket);
         const spec = position ? getSymbol(position.symbol) : undefined;
         if (!position || !position.comment.startsWith("Vantex") || !spec) {
@@ -445,7 +429,7 @@ export const useTerminal = create<TerminalState>()(
           executionMode === "simulated" &&
           (typeof simulatedPips !== "number" || !Number.isFinite(simulatedPips))
         ) {
-          return fail("Simulated close pips are invalid.");
+          return fail("Trade close values are invalid.");
         }
         if (executionMode !== "simulated" && !hasSimulatedMark && (!quote || quote.time <= 0)) {
           return fail("Position is not available to close.");
@@ -501,7 +485,7 @@ export const useTerminal = create<TerminalState>()(
           return {
             positions: nextPositions,
             balance: s.balance + profit,
-            history: [deal, ...s.history].slice(0, 300),
+            history: [deal, ...s.history].slice(0, MAX_HISTORY_DEALS),
             toast: text,
             journal: [logEntry(text, "trade"), ...s.journal].slice(0, 200),
           };
@@ -616,7 +600,7 @@ export const useTerminal = create<TerminalState>()(
           const profit = profitAtClose(pos, closePx, market.quotes);
           balance += profit;
           const deal = dealFrom(pos, roundPx(closePx, spec.digits), profit, "close");
-          history = [deal, ...history].slice(0, 300);
+          history = [deal, ...history].slice(0, MAX_HISTORY_DEALS);
           logs.push(
             logEntry(
               `#${pos.ticket} closed ${pos.symbol} at ${formatPrice(deal.closePrice, spec.digits)} P/L ${formatMoney(profit)}`,
@@ -810,7 +794,7 @@ export const useTerminal = create<TerminalState>()(
           history = [
             dealFrom(pos, roundPx(closePx, spec.digits), profit, reason),
             ...history,
-          ].slice(0, 300);
+          ].slice(0, MAX_HISTORY_DEALS);
           changed = true;
           const text = `#${pos.ticket} ${pos.symbol} closed by ${reason.toUpperCase()} at ${formatPrice(closePx, spec.digits)} P/L ${formatMoney(profit)}`;
           logs.push(logEntry(text, "trade"));
@@ -853,7 +837,7 @@ export const useTerminal = create<TerminalState>()(
           history = [
             dealFrom(pos, roundPx(closePx, spec.digits), profit, "stopout"),
             ...history,
-          ].slice(0, 300);
+          ].slice(0, MAX_HISTORY_DEALS);
           positions = positions.filter((_, index) => index !== worstIndex);
           changed = true;
           const text = `Stop out #${pos.ticket} ${pos.symbol} at ${formatPrice(closePx, spec.digits)} P/L ${formatMoney(profit)}`;
@@ -904,6 +888,13 @@ export const useTerminal = create<TerminalState>()(
         toolboxTab: s.toolboxTab,
         lineSeq: s.lineSeq,
       }),
+      merge: (persistedState, currentState) => {
+        const persisted = isRecord(persistedState) ? persistedState : {};
+        const bot = vantexBotSchema.safeParse(persisted.vantexBot);
+        return Object.assign({}, currentState, persisted, {
+          vantexBot: bot.success ? bot.data : currentState.vantexBot,
+        });
+      },
     },
   ),
 );

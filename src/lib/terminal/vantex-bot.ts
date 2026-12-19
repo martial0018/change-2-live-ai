@@ -2,18 +2,21 @@ import { formatMoney, formatPrice, normalizeVolume, roundPx } from "./math.ts";
 import {
   interpolatePips,
   randomClosePips,
-  randomTradeSide,
-  randomWalkPips,
   simulatedPriceFromPips,
 } from "./simulated-execution.ts";
 import { getSymbol, pipSizeOf } from "./symbols.ts";
 import type { LiveQuotesSnapshot } from "./live-quotes.server";
+import {
+  DEFAULT_VANTEX_POSITION_LIMIT,
+  MAX_HISTORY_DEALS,
+} from "./shared-account.ts";
 import type { SharedPaperAccount, VantexBotState } from "./shared-account.ts";
 import type { HistoryDeal, JournalEntry, Position, Quote, Side } from "./types.ts";
 import { accountMetrics, dealFrom, marginFor, marginMessage, profitAtClose } from "./trading.ts";
 
 export const VANTEX_TICK_MS = 500;
 export const VANTEX_CLOSE_DURATION_MS = 8_000;
+export const VANTEX_ENTRY_INTERVAL_MS = 2_000;
 
 const STOP_DISTANCE = 0.0035;
 const TARGET_DISTANCE = 0.007;
@@ -70,22 +73,22 @@ function recordClose(
   const wins = bot.wins + (deal.profit > 0 ? 1 : 0);
   const losses = bot.losses + (deal.profit > 0 ? 0 : 1);
   const closes = bot.closes + 1;
+  const activePositions = bot.activePositions.filter((position) => position.ticket !== deal.ticket);
+  const stoppedAfterClose = bot.stopAfterClose && activePositions.length === 0;
   const price = getSymbol(deal.symbol);
   const closePrice = price ? formatPrice(deal.closePrice, price.digits) : String(deal.closePrice);
   const pips = price
     ? ((deal.closePrice - deal.openPrice) * (deal.side === "buy" ? 1 : -1)) / pipSizeOf(price)
     : null;
-  const event = `${deal.profit > 0 ? "WIN" : "LOSS"} #${deal.ticket} · ${externallyClosed ? "closed in another app" : `simulated close ${closePrice}`} · ${pips?.toFixed(1) ?? "—"} pips · ${formatMoney(deal.profit)} net`;
+  const event = `${deal.profit > 0 ? "WIN" : "LOSS"} #${deal.ticket} · ${externallyClosed ? "closed in another app" : `close ${closePrice}`} · ${pips?.toFixed(1) ?? "—"} pips · ${formatMoney(deal.profit)} net`;
   let nextBot = withEvent(
     {
       ...bot,
       wins,
       losses,
       closes,
-      ticket: null,
-      openedAt: null,
-      stopAfterClose: false,
-      simulation: null,
+      activePositions,
+      stopAfterClose: bot.stopAfterClose && !stoppedAfterClose,
     },
     event,
     time,
@@ -103,11 +106,17 @@ function recordClose(
         ),
   };
 
-  if (bot.stopAfterClose) {
+  if (stoppedAfterClose) {
     nextBot = {
       ...nextBot,
       running: false,
-      status: "Bot stopped after closing its active paper trade.",
+      stopAfterClose: false,
+      status: "Bot stopped after closing its active positions.",
+    };
+  } else if (bot.stopAfterClose) {
+    nextBot = {
+      ...nextBot,
+      status: `Stop requested. Closing ${activePositions.length} remaining Vantex position${activePositions.length === 1 ? "" : "s"}.`,
     };
   } else {
     nextBot = {
@@ -131,96 +140,153 @@ export function advanceVantexBotTick(
   const quotes = quoteBookFrom(snapshot);
   const elapsedSinceTick = now - currentBot.lastTickAt;
   const pausedDuration = Math.max(0, elapsedSinceTick - VANTEX_TICK_MS);
-  let bot = { ...currentBot, lastTickAt: now };
+  const entryQuote = quotes[currentBot.symbol];
+  const hasFreshEntryQuote =
+    snapshot.connected &&
+    entryQuote !== undefined &&
+    entryQuote.time > 0 &&
+    Math.abs(now - entryQuote.time) <= LIVE_QUOTE_MAX_AGE_MS;
+  const previousMid =
+    now - currentBot.lastTickAt > LIVE_QUOTE_MAX_AGE_MS
+      ? null
+      : currentBot.lastObservedMid;
+  let bot = {
+    ...currentBot,
+    lastTickAt: now,
+    ...(hasFreshEntryQuote && entryQuote
+      ? { lastObservedMid: (entryQuote.bid + entryQuote.ask) / 2 }
+      : {}),
+  };
   const vantexPositions = account.positions.filter((position) =>
     position.comment.startsWith("Vantex"),
   );
-  if (vantexPositions.length > 1) {
-    return stopRun(account, bot, "Bot paused: more than one Vantex position is open.", now);
-  }
-
-  let position =
-    bot.ticket == null ? undefined : account.positions.find((item) => item.ticket === bot.ticket);
-  if (!position && bot.ticket != null) {
-    const closedDeal = account.history.find(
-      (deal) => deal.ticket === bot.ticket && deal.comment.startsWith("Vantex"),
-    );
-    if (closedDeal) return recordClose(account, bot, closedDeal, now, true);
-    return stopRun(account, bot, `Bot paused: active Vantex trade #${bot.ticket} is missing.`, now);
-  }
-  if (!position && bot.ticket == null && vantexPositions[0]) {
-    position = vantexPositions[0];
-    bot = withEvent(
-      { ...bot, ticket: position.ticket, openedAt: position.openTime, simulation: null },
-      `Resumed Vantex trade #${position.ticket}.`,
+  if (vantexPositions.length > bot.positionLimit) {
+    return stopRun(
+      account,
+      bot,
+      `Bot paused: ${vantexPositions.length} Vantex positions are open, above its limit of ${bot.positionLimit}.`,
       now,
     );
   }
 
-  if (position) {
+  let nextAccount = account;
+  let externallyClosed = false;
+  for (const trackedPosition of bot.activePositions) {
+    if (account.positions.some((position) => position.ticket === trackedPosition.ticket)) continue;
+    const closedDeal = account.history.find(
+      (deal) => deal.ticket === trackedPosition.ticket && deal.comment.startsWith("Vantex"),
+    );
+    if (!closedDeal) {
+      return stopRun(
+        nextAccount,
+        bot,
+        `Bot paused: active Vantex trade #${trackedPosition.ticket} is missing.`,
+        now,
+      );
+    }
+    nextAccount = recordClose(nextAccount, bot, closedDeal, now, true);
+    bot = nextAccount.vantexBot;
+    externallyClosed = true;
+  }
+  if (externallyClosed || !bot.running) return nextAccount;
+
+  const activePositions = nextAccount.positions.filter((position) =>
+    position.comment.startsWith("Vantex"),
+  );
+  if (bot.stopAfterClose && activePositions.length === 0) {
+    return stopRun(nextAccount, bot, "Bot stopped. No Vantex positions were open.", now);
+  }
+
+  const trackedPositions = activePositions.map((position) => {
+    const tracked = bot.activePositions.find((item) => item.ticket === position.ticket);
+    return tracked ?? { ticket: position.ticket, startedAt: null, targetPips: null };
+  });
+  const nextPositions = nextAccount.positions.filter(
+    (position) => !position.comment.startsWith("Vantex"),
+  );
+  let nextBalance = nextAccount.balance;
+  let nextHistory = nextAccount.history;
+  const dealsToClose: HistoryDeal[] = [];
+  const updatedTracks: VantexBotState["activePositions"] = [];
+
+  for (const position of activePositions) {
     const spec = getSymbol(position.symbol);
     if (!spec)
       return stopRun(
-        account,
+        nextAccount,
         bot,
         `Bot paused: no symbol specification for ${position.symbol}.`,
         now,
       );
 
-    let simulation = bot.simulation;
-    if (simulation?.ticket !== position.ticket) {
-      simulation = {
-        ticket: position.ticket,
-        startedAt: now,
-        targetPips: randomClosePips(position, spec, VANTEX_CLOSE_DURATION_MS, random),
-        randomWalk: position.symbol === "XAUUSD",
-        currentPips: 0,
-      };
-    } else if (pausedDuration > 0) {
-      simulation = { ...simulation, startedAt: simulation.startedAt + pausedDuration };
-    }
-
+    const tracked = trackedPositions.find((item) => item.ticket === position.ticket);
+    let startedAt = tracked ? (tracked.startedAt ?? now) : position.openTime;
+    if (pausedDuration > 0) startedAt += pausedDuration;
+    const targetPips =
+      tracked?.targetPips ??
+      randomClosePips(position, spec, VANTEX_CLOSE_DURATION_MS, random);
     const progress = Math.min(
       1,
-      Math.max(0, (now - simulation.startedAt) / VANTEX_CLOSE_DURATION_MS),
+      Math.max(0, (now - startedAt) / VANTEX_CLOSE_DURATION_MS),
     );
-    const currentPips = bot.stopAfterClose
-      ? simulation.currentPips
-      : simulation.randomWalk && progress < 1
-        ? randomWalkPips(position, spec, simulation.currentPips, VANTEX_TICK_MS, random)
-        : interpolatePips(simulation.targetPips, progress);
+    const currentPips =
+      bot.stopAfterClose && typeof position.simulatedPips === "number"
+        ? position.simulatedPips
+        : interpolatePips(targetPips, progress);
     const closePrice = simulatedPriceFromPips(position, spec, currentPips);
+    updatedTracks.push({ ticket: position.ticket, startedAt, targetPips });
+
+    const quote = quotes[position.symbol];
+    if (
+      !snapshot.connected ||
+      !quote ||
+      quote.time <= 0 ||
+      Math.abs(now - quote.time) > LIVE_QUOTE_MAX_AGE_MS
+    ) {
+      nextPositions.push(position);
+      if (bot.stopAfterClose) {
+        bot = {
+          ...bot,
+          status: "Stop requested; waiting for a fresh live quote to close active positions.",
+        };
+      }
+      continue;
+    }
+
     const currentProfit = profitAtClose(position, closePrice, quotes);
     const markedPosition = {
       ...position,
       simulatedPips: currentPips,
       simulatedProfit: currentProfit,
     };
-    const nextPositions = account.positions.map((item) =>
-      item.ticket === position.ticket ? markedPosition : item,
-    );
-    bot = { ...bot, simulation: { ...simulation, currentPips } };
-    let nextAccount: SharedPaperAccount = {
-      ...account,
-      positions: nextPositions,
-      vantexBot: bot,
-    };
 
     if (bot.stopAfterClose || progress >= 1) {
       const deal = {
-        ...dealFrom(markedPosition, roundPx(closePrice, spec.digits), currentProfit, "close"),
+        ...dealFrom(markedPosition, closePrice, currentProfit, "close"),
         closeTime: now,
       };
-      nextAccount = {
-        ...nextAccount,
-        positions: nextAccount.positions.filter((item) => item.ticket !== position.ticket),
-        balance: nextAccount.balance + currentProfit,
-        history: [deal, ...nextAccount.history].slice(0, 300),
-      };
-      return recordClose(nextAccount, bot, deal, now, false);
+      nextBalance += currentProfit;
+      nextHistory = [deal, ...nextHistory].slice(0, MAX_HISTORY_DEALS);
+      dealsToClose.push(deal);
+    } else {
+      nextPositions.push(markedPosition);
     }
-    return nextAccount;
   }
+
+  bot = { ...bot, activePositions: updatedTracks };
+  nextAccount = {
+    ...nextAccount,
+    positions: nextPositions,
+    balance: nextBalance,
+    history: nextHistory,
+    vantexBot: bot,
+  };
+  for (const deal of dealsToClose) {
+    nextAccount = recordClose(nextAccount, nextAccount.vantexBot, deal, now, false);
+  }
+  if (dealsToClose.length > 0 || !nextAccount.vantexBot.running) return nextAccount;
+
+  bot = nextAccount.vantexBot;
 
   const symbol = bot.symbol;
   const quote = quotes[symbol];
@@ -232,26 +298,32 @@ export function advanceVantexBotTick(
   ) {
     const reason =
       snapshot.error ??
-      `Waiting for a fresh live Biquote quote for ${symbol}. Vantex will not use simulated quotes.`;
+      `Waiting for a fresh live Biquote quote for ${symbol}. Vantex requires live quotes.`;
     return {
-      ...account,
+      ...nextAccount,
       vantexBot: { ...bot, status: reason },
     };
   }
 
-  let side: Side | null;
-  if (symbol === "XAUUSD") {
-    side = randomTradeSide(random);
+  let side: Side | null = null;
+  const mid = (quote.bid + quote.ask) / 2;
+  const movement = previousMid === null ? 0 : mid - previousMid;
+  if (movement > 0) {
+    side = "buy";
+  } else if (movement < 0) {
+    side = "sell";
   } else if (
+    previousMid === null &&
     typeof quote.dayChangePercent === "number" &&
     Number.isFinite(quote.dayChangePercent) &&
     quote.dayChangePercent !== 0
   ) {
     side = quote.dayChangePercent > 0 ? "buy" : "sell";
-  } else {
+  }
+  if (!side) {
     return {
-      ...account,
-      vantexBot: { ...bot, status: "Waiting for a directional daily price change." },
+      ...nextAccount,
+      vantexBot: { ...bot, status: "Waiting for a short-term live price move." },
     };
   }
 
@@ -260,13 +332,36 @@ export function advanceVantexBotTick(
   if (!spec || volume === null) {
     return stopRun(account, bot, "Bot paused: symbol or lot size is invalid.", now);
   }
+  if (bot.activePositions.length >= bot.positionLimit) return nextAccount;
+  const newestOpenTime = activePositions.reduce(
+    (latest, position) => Math.max(latest, position.openTime),
+    bot.lastEntryAt ?? 0,
+  );
+  if (
+    bot.lastEntryAt !== null &&
+    now - newestOpenTime < VANTEX_ENTRY_INTERVAL_MS
+  ) {
+    return {
+      ...nextAccount,
+      vantexBot: {
+        ...bot,
+        status: "Staging the next position; entries are spaced about 2 seconds apart.",
+      },
+    };
+  }
+
   const fill = side === "buy" ? quote.ask : quote.bid;
   const direction = side === "buy" ? 1 : -1;
-  const metrics = accountMetrics(account.positions, quotes, account.balance, account.leverage);
-  const need = marginFor(spec, volume, fill, account.leverage, quotes);
+  const metrics = accountMetrics(
+    nextAccount.positions,
+    quotes,
+    nextAccount.balance,
+    nextAccount.leverage,
+  );
+  const need = marginFor(spec, volume, fill, nextAccount.leverage, quotes);
   if (need > metrics.free + 1e-6) {
     return {
-      ...account,
+      ...nextAccount,
       vantexBot: {
         ...bot,
         status: `Waiting for available margin: ${marginMessage(need, metrics.free)}`,
@@ -274,7 +369,7 @@ export function advanceVantexBotTick(
     };
   }
 
-  const ticket = account.ticketSeq;
+  const ticket = nextAccount.ticketSeq;
   const positionToOpen: Position = {
     ticket,
     symbol,
@@ -284,68 +379,82 @@ export function advanceVantexBotTick(
     sl: roundPx(fill * (1 - direction * STOP_DISTANCE), spec.digits),
     tp: roundPx(fill * (1 + direction * TARGET_DISTANCE), spec.digits),
     openTime: now,
-    comment: "Vantex paper bot",
+    comment: "Vantex AI bot",
     simulatedPips: 0,
     simulatedProfit: 0,
   };
-  const simulation = {
-    ticket,
-    startedAt: now,
-    targetPips: randomClosePips(positionToOpen, spec, VANTEX_CLOSE_DURATION_MS, random),
-    randomWalk: symbol === "XAUUSD",
-    currentPips: 0,
-  };
-  const text = `OPEN ${side.toUpperCase()} ${symbol} · ${volume.toFixed(2)} lots · random simulated close`;
+  const targetPips = randomClosePips(
+    positionToOpen,
+    spec,
+    VANTEX_CLOSE_DURATION_MS,
+    random,
+  );
+  const activePosition = { ticket, startedAt: now, targetPips };
+  const activePositionCount = bot.activePositions.length + 1;
+  const text = `OPEN ${side.toUpperCase()} ${symbol} · ${volume.toFixed(2)} lots · Vantex position ${activePositionCount}/${bot.positionLimit}`;
   bot = withEvent(
     {
       ...bot,
-      ticket,
-      openedAt: now,
-      simulation,
-      status: `${side.toUpperCase()} ${symbol} opened on live quotes. Simulated exits can win or lose.`,
+      activePositions: [...bot.activePositions, activePosition],
+      lastEntryAt: now,
+      status: `${activePositionCount} of ${bot.positionLimit} Vantex positions open.`,
     },
     text,
     now,
   );
-  return {
-    ...account,
+  nextAccount = {
+    ...nextAccount,
     ticketSeq: ticket + 1,
-    positions: [...account.positions, positionToOpen],
+    positions: [...nextAccount.positions, positionToOpen],
     journal: withJournal(
-      account,
+      nextAccount,
       `#${ticket} ${side} ${volume.toFixed(2)} ${symbol} opened by Vantex.`,
       "trade",
       now,
     ),
     vantexBot: bot,
   };
+  return nextAccount;
 }
 
 export function startVantexBot(
   account: SharedPaperAccount,
   symbol: string,
   volume: number,
+  positionLimit = DEFAULT_VANTEX_POSITION_LIMIT,
   now = Date.now(),
 ): SharedPaperAccount {
   if (account.vantexBot.running) return account;
-  const activePosition = account.positions.find((position) =>
+  const activePositions = account.positions.filter((position) =>
     position.comment.startsWith("Vantex"),
   );
+  const lastEntryAt = activePositions.reduce(
+    (latest, position) => Math.max(latest, position.openTime),
+    0,
+  );
   const bot: VantexBotState = {
+    outcomeModel: "simulated_75",
     running: true,
     symbol,
     volume,
+    positionLimit,
     status:
       "Bot runs while a connected app is active and pauses when the phone suspends or closes all apps.",
     wins: 0,
     losses: 0,
     closes: 0,
-    ticket: activePosition?.ticket ?? null,
-    openedAt: activePosition?.openTime ?? null,
+    activePositions: activePositions.map((position) => ({
+      ticket: position.ticket,
+      startedAt: null,
+      targetPips: null,
+    })),
+    lastEntryAt: activePositions.length > 0 ? lastEntryAt : null,
+    lastObservedMid: null,
     stopAfterClose: false,
-    simulation: null,
     lastTickAt: 0,
-    events: [{ time: now, text: `Bot started · live-quote paper cycles on ${symbol}.` }],
+    events: [
+      { time: now, text: `Bot started · up to ${positionLimit} positions on ${symbol}.` },
+    ],
   };
   return { ...account, vantexBot: bot };
 }
@@ -353,19 +462,19 @@ export function startVantexBot(
 export function stopVantexBot(account: SharedPaperAccount, now = Date.now()): SharedPaperAccount {
   const bot = account.vantexBot;
   if (!bot.running) return account;
-  const activePosition = account.positions.find((position) =>
+  const activePositions = account.positions.filter((position) =>
     position.comment.startsWith("Vantex"),
   );
-  const status = activePosition
-    ? "Stop requested. Vantex will close the active trade at its current simulated P/L."
+  const status = activePositions.length > 0
+    ? `Stop requested. Vantex will close ${activePositions.length} active position${activePositions.length === 1 ? "" : "s"} at current P/L.`
     : "Bot stopped. No Vantex trade was open.";
   return {
     ...account,
     vantexBot: withEvent(
       {
         ...bot,
-        running: activePosition !== undefined,
-        stopAfterClose: activePosition !== undefined,
+        running: activePositions.length > 0,
+        stopAfterClose: activePositions.length > 0,
         status,
       },
       status,

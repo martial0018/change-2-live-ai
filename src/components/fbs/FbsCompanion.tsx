@@ -34,6 +34,7 @@ import { MarketRuntime } from "@/components/terminal/MarketRuntime";
 import { PositionsPage } from "@/components/terminal/PositionsPage";
 import { market, hasUsableQuote } from "@/lib/terminal/engine";
 import { formatMoney } from "@/lib/terminal/math";
+import { cleanLegacyDisplayCopy } from "@/lib/terminal/display-copy";
 import { getSymbol, SYMBOLS, type Category } from "@/lib/terminal/symbols";
 import { useMarketRev, useTerminal } from "@/lib/terminal/store";
 import { accountMetrics } from "@/lib/terminal/trading";
@@ -112,7 +113,12 @@ type CryptoWithdrawalAsset = "USDT" | "USDC" | "BTC" | "BNB" | "ETH" | "LTC";
 type CryptoWithdrawalMethod = WithdrawalMethod & { cryptoAsset: CryptoWithdrawalAsset };
 
 const DEPOSIT_METHODS: DepositMethod[] = [
-  { title: "Mobile Money", mark: "Mobile Money", commission: "0%", limit: "From 800 to 250000 KES" },
+  {
+    title: "Mobile Money",
+    mark: "Mobile Money",
+    commission: "0%",
+    limit: "From 800 to 250000 KES",
+  },
   { title: "USDT (TRC20)", mark: "TRC20", commission: "Network fee only", limit: "From 5 USD" },
   { title: "USDT (BEP20)", mark: "BEP20", commission: "Network fee only", limit: "From 5 USD" },
   { title: "USDT (ERC20)", mark: "ERC20", commission: "Network fee only", limit: "From 5 USD" },
@@ -257,9 +263,7 @@ const POPULAR = [
   "AUDUSD",
 ];
 
-function isCryptoWithdrawalMethod(
-  method: WithdrawalMethod,
-): method is CryptoWithdrawalMethod {
+function isCryptoWithdrawalMethod(method: WithdrawalMethod): method is CryptoWithdrawalMethod {
   return method.cryptoAsset !== undefined;
 }
 
@@ -370,18 +374,18 @@ export function FbsCompanion() {
             fundsMethodsOpen
               ? "hidden"
               : tab === "more"
-              ? "hidden"
-              : tab === "trade"
-                ? accountSummaryOpen
-                  ? "fbs-safe-top pb-0"
-                  : "fbs-safe-top pb-3"
-                : tab === "positions"
+                ? "hidden"
+                : tab === "trade"
                   ? accountSummaryOpen
                     ? "fbs-safe-top pb-0"
-                    : "fbs-safe-top pb-2.5"
-                  : tab === "funds"
-                    ? "pt-4 pb-3"
-                    : "fbs-safe-top pb-2.5"
+                    : "fbs-safe-top pb-3"
+                  : tab === "positions"
+                    ? accountSummaryOpen
+                      ? "fbs-safe-top pb-0"
+                      : "fbs-safe-top pb-2.5"
+                    : tab === "funds"
+                      ? "pt-4 pb-3"
+                      : "fbs-safe-top pb-2.5"
           }`}
         >
           {tab === "positions" ? (
@@ -447,7 +451,7 @@ export function FbsCompanion() {
               <div className="flex items-center justify-between gap-3">
                 <div className="flex min-w-0 items-center gap-2">
                   <span className="rounded-full bg-up px-3 py-1.5 text-xs font-medium text-on-up">
-                    FBS · Paper
+                    FBS
                   </span>
                   <span
                     className={`size-2 rounded-full ${feed.connected ? "bg-up" : "bg-down"}`}
@@ -501,9 +505,9 @@ export function FbsCompanion() {
                   ? "Back to deposit details"
                   : depositMethodsOpen && selectedDepositMethod
                     ? "Back to deposit methods"
-                  : withdrawalMethodsOpen && selectedWithdrawalMethod
-                    ? "Back to withdrawal methods"
-                    : "Back to funds"
+                    : withdrawalMethodsOpen && selectedWithdrawalMethod
+                      ? "Back to withdrawal methods"
+                      : "Back to funds"
               }
               className="flex size-10 items-center justify-center"
               onClick={() => {
@@ -557,7 +561,14 @@ export function FbsCompanion() {
           {depositMethodsOpen ? (
             selectedDepositMethod ? (
               depositPaymentDetailsOpen ? (
-                <DepositPaymentDetailsScreen method={selectedDepositMethod} />
+                <DepositPaymentDetailsScreen
+                  method={selectedDepositMethod}
+                  onComplete={() => {
+                    setDepositPaymentDetailsOpen(false);
+                    setSelectedDepositMethod(null);
+                    setDepositMethodsOpen(false);
+                  }}
+                />
               ) : (
                 <DepositDetailScreen
                   method={selectedDepositMethod}
@@ -570,7 +581,13 @@ export function FbsCompanion() {
           ) : null}
           {withdrawalMethodsOpen ? (
             selectedWithdrawalMethod ? (
-              <WithdrawalDetailScreen method={selectedWithdrawalMethod} />
+              <WithdrawalDetailScreen
+                method={selectedWithdrawalMethod}
+                onComplete={() => {
+                  setSelectedWithdrawalMethod(null);
+                  setWithdrawalMethodsOpen(false);
+                }}
+              />
             ) : (
               <WithdrawalMethodsScreen onSelectMethod={setSelectedWithdrawalMethod} />
             )
@@ -890,7 +907,7 @@ function QuoteRow({
         <div className="flex items-center gap-1">
           <button
             type="button"
-            aria-label={`Open simulated ${displaySymbol} trade`}
+            aria-label={`Open ${displaySymbol} trade`}
             className="truncate text-left text-base"
             disabled={!usable}
             onClick={onOpenOrder}
@@ -921,7 +938,7 @@ function QuoteRow({
       <button
         type="button"
         className="fbs-quote-prices grid w-28 shrink-0 items-center gap-y-1 text-left text-base"
-        aria-label={`Open ${displaySymbol} simulated trade ticket`}
+        aria-label={`Open ${displaySymbol} trade ticket`}
         disabled={!usable}
         onClick={onOpenOrder}
       >
@@ -936,7 +953,7 @@ function QuoteRow({
       </button>
       <button
         type="button"
-        aria-label={`Open ${displaySymbol} simulated trade`}
+        aria-label={`Open ${displaySymbol} trade`}
         className="flex size-6 shrink-0 items-center justify-center text-mute"
         disabled={!usable}
         onClick={onOpenOrder}
@@ -1086,11 +1103,7 @@ function DepositMethodsScreen({
   return (
     <section className="grid content-start gap-3 px-4 pb-6 pt-3 text-[#555]">
       <FundsMethodsAccountCard />
-      <FundsMethodsSearch
-        label="Search deposit methods"
-        value={search}
-        onChange={setSearch}
-      />
+      <FundsMethodsSearch label="Search deposit methods" value={search} onChange={setSearch} />
 
       {filteredMethods.length ? (
         <div className="grid gap-2.5">
@@ -1098,9 +1111,7 @@ function DepositMethodsScreen({
             <DepositMethodCard
               key={method.title}
               method={method}
-              onSelect={
-                method.title === "USDT (TRC20)" ? () => onSelectMethod(method) : undefined
-              }
+              onSelect={method.title === "USDT (TRC20)" ? () => onSelectMethod(method) : undefined}
             />
           ))}
         </div>
@@ -1111,19 +1122,13 @@ function DepositMethodsScreen({
       )}
 
       <p className="border-t border-[#d4d4d4] pt-4 text-sm leading-5 text-[#666]">
-        Paper account preview only. No real deposits or payments are processed.
+        Account preview only. No real deposits or payments are processed.
       </p>
     </section>
   );
 }
 
-function DepositMethodCard({
-  method,
-  onSelect,
-}: {
-  method: DepositMethod;
-  onSelect?: () => void;
-}) {
+function DepositMethodCard({ method, onSelect }: { method: DepositMethod; onSelect?: () => void }) {
   const content = (
     <article className="min-h-[170px] rounded-2xl border border-[#d4d4d4] bg-white px-5 py-5">
       <div className="mb-4 flex min-h-7 items-start justify-between gap-3">
@@ -1211,7 +1216,7 @@ function DepositDetailScreen({
         </button>
         {minimumDetailsOpen ? (
           <p className="px-4 pb-4 text-sm leading-5 text-[#666]">
-            This paper account preview does not accept deposits or provide payment details.
+            This account preview does not accept deposits or provide payment details.
           </p>
         ) : null}
       </div>
@@ -1224,13 +1229,21 @@ function DepositDetailScreen({
         Get payment details
       </button>
       <p className="border-t border-[#d4d4d4] pt-4 text-sm leading-5 text-[#666]">
-        Paper account preview only. No real deposits are processed.
+        Account preview only. No real deposits are processed.
       </p>
     </section>
   );
 }
 
-function DepositPaymentDetailsScreen({ method }: { method: DepositMethod }) {
+function DepositPaymentDetailsScreen({
+  method,
+  onComplete,
+}: {
+  method: DepositMethod;
+  onComplete: () => void;
+}) {
+  const transactPaperFunds = useTerminal((state) => state.transactPaperFunds);
+  const [amount, setAmount] = useState("");
   const [notice, setNotice] = useState("");
 
   return (
@@ -1255,8 +1268,8 @@ function DepositPaymentDetailsScreen({ method }: { method: DepositMethod }) {
           !
         </span>
         <p className="text-[15px] leading-[21px]">
-          Deposit only in USDT using the TRC20 protocol. Transactions via other cryptocurrencies
-          and protocols will not be received, resulting in a loss of funds.
+          Deposit only in USDT using the TRC20 protocol. Transactions via other cryptocurrencies and
+          protocols will not be received, resulting in a loss of funds.
         </p>
       </div>
 
@@ -1265,8 +1278,8 @@ function DepositPaymentDetailsScreen({ method }: { method: DepositMethod }) {
           Copy the address of your {method.title} wallet in FBS
         </h3>
         <p className="mt-2 text-sm leading-[21px] text-[#444]">
-          This paper preview has no live deposit address. Do not transfer funds; a real address
-          will only be available when payment processing is configured.
+          This preview has no live deposit address. Do not transfer funds; a real address will
+          only be available when payment processing is configured.
         </p>
       </div>
 
@@ -1277,7 +1290,9 @@ function DepositPaymentDetailsScreen({ method }: { method: DepositMethod }) {
         <button
           type="button"
           className="min-w-20 rounded-full bg-[#dce9fb] px-4 py-2 text-sm font-medium text-[#233650]"
-          onClick={() => setNotice("There is no live deposit address to copy in this paper preview.")}
+          onClick={() =>
+            setNotice("There is no live deposit address to copy in this preview.")
+          }
         >
           COPY
         </button>
@@ -1290,15 +1305,40 @@ function DepositPaymentDetailsScreen({ method }: { method: DepositMethod }) {
         </div>
       </div>
       <p className="-mt-2 text-center text-xs text-[#666]">
-        No scannable deposit QR is available in this paper preview.
+        No scannable deposit QR is available in this preview.
       </p>
+
+      <label className="grid gap-2 text-sm text-[#444]">
+        Deposit amount (USD)
+        <input
+          type="number"
+          inputMode="decimal"
+          min="0.01"
+          step="0.01"
+          aria-label="Deposit amount in USD"
+          placeholder="Deposit amount"
+          value={amount}
+          onChange={(event) => {
+            setAmount(event.currentTarget.value);
+            setNotice("");
+          }}
+          className="h-16 w-full rounded-2xl border border-[#d4d4d4] bg-white px-4 text-base text-[#333] outline-none placeholder:text-[#777] focus:border-[#777]"
+        />
+      </label>
 
       <button
         type="button"
         className="min-h-16 w-full rounded-2xl bg-[#258f4f] px-4 text-base font-medium text-white transition-colors hover:bg-[#207c45] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#258f4f]"
-        onClick={() => setNotice("This paper preview cannot verify deposits. No deposit was recorded.")}
+        onClick={() => {
+          const result = transactPaperFunds("deposit", Number(amount));
+          if (!result.ok) {
+            setNotice(result.error);
+            return;
+          }
+          onComplete();
+        }}
       >
-        Done, I have deposited
+        Add funds
       </button>
       {notice ? (
         <p role="status" className="text-center text-sm text-[#666]">
@@ -1306,7 +1346,7 @@ function DepositPaymentDetailsScreen({ method }: { method: DepositMethod }) {
         </p>
       ) : null}
       <p className="border-t border-[#d4d4d4] pt-4 text-sm leading-5 text-[#666]">
-        Paper account preview only. No real deposits are processed.
+        This updates the shared FBS/Meridian balance; no real funds are moved.
       </p>
     </section>
   );
@@ -1327,11 +1367,7 @@ function WithdrawalMethodsScreen({
   return (
     <section className="grid content-start gap-3 px-4 pb-6 pt-3 text-[#555]">
       <FundsMethodsAccountCard />
-      <FundsMethodsSearch
-        label="Search withdrawal methods"
-        value={search}
-        onChange={setSearch}
-      />
+      <FundsMethodsSearch label="Search withdrawal methods" value={search} onChange={setSearch} />
 
       <div className="overflow-hidden rounded-2xl bg-[#f3f3f3]">
         <button
@@ -1341,12 +1377,14 @@ function WithdrawalMethodsScreen({
           onClick={() => setReadBeforeOpen((open) => !open)}
         >
           Read before withdrawing
-          <ChevronDown className={`size-5 transition-transform ${readBeforeOpen ? "rotate-180" : ""}`} />
+          <ChevronDown
+            className={`size-5 transition-transform ${readBeforeOpen ? "rotate-180" : ""}`}
+          />
         </button>
         {readBeforeOpen ? (
           <p className="px-4 pb-4 text-sm leading-5 text-[#666]">
-            This paper account preview does not send real withdrawals. Provider availability,
-            fees, and processing times can vary.
+            This account preview does not send real withdrawals. Provider availability, fees,
+            and processing times can vary.
           </p>
         ) : null}
       </div>
@@ -1363,9 +1401,7 @@ function WithdrawalMethodsScreen({
               >
                 <WithdrawalMethodCard
                   method={method}
-                  onSelect={
-                    cryptoMethod ? () => onSelectMethod(cryptoMethod) : undefined
-                  }
+                  onSelect={cryptoMethod ? () => onSelectMethod(cryptoMethod) : undefined}
                 />
                 {method.quickAccess ? (
                   <>
@@ -1379,7 +1415,7 @@ function WithdrawalMethodsScreen({
                     </button>
                     {quickAccessNotice ? (
                       <p role="status" className="bg-white px-4 py-2 text-xs text-[#666]">
-                        Quick Access setup is not connected in this paper preview.
+                        Quick Access setup is not connected in this preview.
                       </p>
                     ) : null}
                   </>
@@ -1395,7 +1431,7 @@ function WithdrawalMethodsScreen({
       )}
 
       <p className="border-t border-[#d4d4d4] pt-4 text-sm leading-5 text-[#666]">
-        Paper account preview only. No real withdrawals or payments are processed.
+        Account preview only. No real withdrawals or payments are processed.
       </p>
     </section>
   );
@@ -1442,7 +1478,14 @@ function WithdrawalMethodCard({
   );
 }
 
-function WithdrawalDetailScreen({ method }: { method: CryptoWithdrawalMethod }) {
+function WithdrawalDetailScreen({
+  method,
+  onComplete,
+}: {
+  method: CryptoWithdrawalMethod;
+  onComplete: () => void;
+}) {
+  const transactPaperFunds = useTerminal((state) => state.transactPaperFunds);
   const [walletAddress, setWalletAddress] = useState("");
   const [amount, setAmount] = useState("");
   const [restrictionOpen, setRestrictionOpen] = useState(false);
@@ -1451,16 +1494,10 @@ function WithdrawalDetailScreen({ method }: { method: CryptoWithdrawalMethod }) 
   const validAmount = Number.isFinite(numericAmount) && numericAmount > 0;
   const stablecoin = method.cryptoAsset === "USDT" || method.cryptoAsset === "USDC";
   const marketSymbol =
-    method.cryptoAsset === "BTC"
-      ? "BTCUSD"
-      : method.cryptoAsset === "ETH"
-        ? "ETHUSD"
-        : undefined;
+    method.cryptoAsset === "BTC" ? "BTCUSD" : method.cryptoAsset === "ETH" ? "ETHUSD" : undefined;
   const quote = marketSymbol ? market.quotes[marketSymbol] : undefined;
   const marketPrice =
-    marketSymbol && quote && hasUsableQuote(marketSymbol)
-      ? (quote.bid + quote.ask) / 2
-      : undefined;
+    marketSymbol && quote && hasUsableQuote(marketSymbol) ? (quote.bid + quote.ask) / 2 : undefined;
   const estimatedCryptoAmount = !validAmount
     ? 0
     : stablecoin
@@ -1536,7 +1573,7 @@ function WithdrawalDetailScreen({ method }: { method: CryptoWithdrawalMethod }) 
         </button>
         {restrictionOpen ? (
           <p className="px-4 pb-4 text-sm leading-5 text-[#666]">
-            This paper account preview does not validate wallet eligibility or process withdrawals.
+            This account preview does not validate wallet eligibility or process withdrawals.
           </p>
         ) : null}
       </div>
@@ -1587,7 +1624,14 @@ function WithdrawalDetailScreen({ method }: { method: CryptoWithdrawalMethod }) 
       <button
         type="button"
         className="min-h-16 w-full rounded-2xl bg-[#258f4f] px-4 text-base font-medium text-white transition-colors hover:bg-[#207c45] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#258f4f]"
-        onClick={() => setNotice("Paper account preview only. No withdrawal was submitted.")}
+        onClick={() => {
+          const result = transactPaperFunds("withdrawal", numericAmount);
+          if (!result.ok) {
+            setNotice(result.error);
+            return;
+          }
+          onComplete();
+        }}
       >
         Confirm withdrawal
       </button>
@@ -1597,7 +1641,7 @@ function WithdrawalDetailScreen({ method }: { method: CryptoWithdrawalMethod }) 
         </p>
       ) : null}
       <p className="border-t border-[#d4d4d4] pt-4 text-sm leading-5 text-[#666]">
-        Paper account preview only. No real withdrawals are processed.
+        This updates the shared FBS/Meridian balance; no real funds are moved.
       </p>
     </section>
   );
@@ -1652,12 +1696,7 @@ function FundsMethodMark({ method }: { method: DepositMethod }) {
   if (mark === "TRC20") {
     return (
       <span className="inline-flex items-center gap-1 text-sm text-[#737b7d]">
-        <img
-          src={tokenLogo}
-          alt=""
-          aria-hidden="true"
-          className="size-8 object-contain"
-        />
+        <img src={tokenLogo} alt="" aria-hidden="true" className="size-8 object-contain" />
         <img
           src="/payment-methods/trx.svg"
           alt=""
@@ -1672,12 +1711,7 @@ function FundsMethodMark({ method }: { method: DepositMethod }) {
   if (mark === "BEP20" || mark === "BEP-20") {
     return (
       <span className="inline-flex items-center gap-1 text-sm text-[#737b7d]">
-        <img
-          src={tokenLogo}
-          alt=""
-          aria-hidden="true"
-          className="size-8 object-contain"
-        />
+        <img src={tokenLogo} alt="" aria-hidden="true" className="size-8 object-contain" />
         <img
           src="/payment-methods/bnb.svg"
           alt=""
@@ -1692,12 +1726,7 @@ function FundsMethodMark({ method }: { method: DepositMethod }) {
   if (mark === "ERC20") {
     return (
       <span className="inline-flex items-center gap-1 text-sm text-[#737b7d]">
-        <img
-          src={tokenLogo}
-          alt=""
-          aria-hidden="true"
-          className="size-8 object-contain"
-        />
+        <img src={tokenLogo} alt="" aria-hidden="true" className="size-8 object-contain" />
         <img
           src="/payment-methods/eth.svg"
           alt=""
@@ -1712,12 +1741,7 @@ function FundsMethodMark({ method }: { method: DepositMethod }) {
   if (mark === "POLYGON") {
     return (
       <span className="inline-flex items-center gap-1 text-sm text-[#737b7d]">
-        <img
-          src={tokenLogo}
-          alt=""
-          aria-hidden="true"
-          className="size-8 object-contain"
-        />
+        <img src={tokenLogo} alt="" aria-hidden="true" className="size-8 object-contain" />
         <img
           src="/payment-methods/matic.svg"
           alt=""
@@ -1862,7 +1886,7 @@ function FundsActivityRow({
       <button
         type="button"
         className="flex min-h-16 w-full items-start gap-4 pt-1.5 text-left"
-        aria-label={`${entry.title}, ${entry.amount}. ${expanded ? "Hide" : "View"} details`}
+        aria-label={`${cleanLegacyDisplayCopy(entry.title)}, ${entry.amount}. ${expanded ? "Hide" : "View"} details`}
         aria-expanded={expanded}
         onClick={onToggle}
       >
@@ -1871,7 +1895,7 @@ function FundsActivityRow({
           {entry.status ? (
             <span
               aria-label={
-                entry.simulated ? "Simulated" : entry.status === "failed" ? "Failed" : "Successful"
+                entry.simulated ? "Recorded" : entry.status === "failed" ? "Failed" : "Successful"
               }
               className={`absolute -bottom-1 -right-1 flex size-[18px] items-center justify-center rounded-full ${
                 entry.status === "failed" ? "bg-fbs-funds-error" : "bg-fbs-funds-success"
@@ -1882,9 +1906,11 @@ function FundsActivityRow({
           ) : null}
         </span>
         <div className="min-w-0 flex-1">
-          <p className="truncate text-base leading-6">{entry.title}</p>
+          <p className="truncate text-base leading-6">{cleanLegacyDisplayCopy(entry.title)}</p>
           {entry.detail ? (
-            <p className="truncate text-sm leading-5 text-fbs-funds-muted">{entry.detail}</p>
+            <p className="truncate text-sm leading-5 text-fbs-funds-muted">
+              {cleanLegacyDisplayCopy(entry.detail)}
+            </p>
           ) : null}
         </div>
         <p className="shrink-0 whitespace-nowrap text-base leading-6 tabular-nums">
@@ -1896,9 +1922,9 @@ function FundsActivityRow({
           <p>{date}</p>
           <p>
             Status:{" "}
-            {entry.simulated ? "Simulated" : entry.status === "failed" ? "Failed" : "Successful"}
+            {entry.simulated ? "Recorded" : entry.status === "failed" ? "Failed" : "Successful"}
           </p>
-          <p>{entry.detail ?? "Account activity"}</p>
+          <p>{cleanLegacyDisplayCopy(entry.detail ?? "Account activity")}</p>
         </div>
       ) : null}
     </li>
@@ -1917,7 +1943,7 @@ function groupPaperFundsTransactions(transactions: PaperFundsTransaction[]) {
     entries.push({
       id: transaction.id,
       title: transaction.direction === "deposit" ? "Deposit" : "Withdrawal",
-      detail: "Paper account simulation",
+      detail: "Account activity",
       amount: formatCurrency(
         transaction.direction === "deposit" ? transaction.amount : -transaction.amount,
       ),
@@ -1973,7 +1999,7 @@ function MoreTab({
           type="button"
           className="flex min-h-16 items-center gap-3 rounded-2xl bg-link px-5 text-on-accent"
           onClick={() =>
-            setNotice("Economic Calendar isn't connected in this paper-trading companion.")
+            setNotice("Economic Calendar isn't connected in this companion.")
           }
         >
           <span className="relative flex size-12 shrink-0 items-center justify-center rounded-full bg-on-accent/10">
@@ -1996,7 +2022,7 @@ function MoreTab({
           title="Profile & Security"
           description="Personal data and access control."
           onClick={() =>
-            setNotice("This paper profile is display-only; sign-in and security aren't connected.")
+            setNotice("This profile is display-only; sign-in and security aren't connected.")
           }
         />
         <MoreOption
@@ -2009,13 +2035,13 @@ function MoreTab({
           icon={<Headset className="size-8" />}
           title="Live Chat"
           description="24/7 multilingual support."
-          onClick={() => setNotice("Live chat isn't available in this paper-trading companion.")}
+          onClick={() => setNotice("Live chat isn't available in this companion.")}
         />
         <MoreOption
           icon={<FileText className="size-8" />}
           title="Legal documents"
           onClick={() =>
-            setNotice("Trades in Meridian and this companion are simulated and aren't sent to FBS.")
+            setNotice("Trades in Meridian and this companion aren't sent to FBS.")
           }
         />
       </div>
@@ -2027,7 +2053,7 @@ function MoreTab({
       ) : null}
       <p className="mt-2.5 text-center text-xs text-faint">v. 2.36.1 (236010)</p>
       <details className="mt-10 border-t border-line pt-3">
-        <summary className="cursor-pointer text-sm text-mute">Paper account tools</summary>
+        <summary className="cursor-pointer text-sm text-mute">Account tools</summary>
         <div className="mt-2 grid gap-2">
           <button
             type="button"
@@ -2049,7 +2075,7 @@ function MoreTab({
             className="min-h-11 rounded-xl border border-line px-4 text-left text-sm text-down"
             onClick={onReset}
           >
-            Reset paper account
+            Reset account
           </button>
         </div>
       </details>

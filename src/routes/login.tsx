@@ -4,7 +4,7 @@ import { authClient, authEnabled } from "@/lib/auth/client";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
 
 export const Route = createFileRoute("/login")({
-  head: () => ({ meta: [{ title: "Shared Paper Account" }] }),
+  head: () => ({ meta: [{ title: "Shared Account" }] }),
   component: LoginPage,
 });
 
@@ -72,9 +72,8 @@ function LoginPage() {
             {user ? "Account connected" : mode === "sign-up" ? "Create your account" : "Welcome back"}
           </h1>
           <p className="text-sm leading-6 text-mute">
-            One private paper account shares your balance, open trades, orders, and history
-            across Vantex, FBS, and MetaTrader 5. Start with Vantex to bring its current
-            paper account into sync.
+            One private account shares your balance, open trades, orders, and history across
+            Vantex, FBS, and MetaTrader 5. Start with Vantex to bring its current account into sync.
           </p>
         </header>
 

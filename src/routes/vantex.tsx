@@ -4,7 +4,14 @@ import { VantexBot } from "@/components/vantex/VantexBot";
 
 export const Route = createFileRoute("/vantex")({
   head: () => ({
-    meta: [{ title: "Vantex AI Paper Bot" }],
+    meta: [
+      { title: "VANTEX AI — Intelligent Scalper Trading Bot" },
+      {
+        name: "description",
+        content:
+          "AI-assisted market analysis and in-app strategy cycles with live-quote monitoring, optional Grok snapshots, and no broker order execution.",
+      },
+    ],
   }),
   component: VantexPage,
 });

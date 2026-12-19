@@ -16,6 +16,11 @@ import { formatMoney, formatPrice, normalizeVolume } from "@/lib/terminal/math";
 import { market } from "@/lib/terminal/engine";
 import { SIMULATED_WIN_PROBABILITY } from "@/lib/terminal/simulated-execution";
 import { getSymbol, SYMBOLS } from "@/lib/terminal/symbols";
+import { cleanLegacyDisplayCopy } from "@/lib/terminal/display-copy";
+import {
+  DEFAULT_VANTEX_POSITION_LIMIT,
+  MAX_VANTEX_POSITION_LIMIT,
+} from "@/lib/terminal/shared-account";
 import { startSharedVantexBot, stopSharedVantexBot } from "@/lib/terminal/shared-account.functions";
 import { useMarketRev, useTerminal } from "@/lib/terminal/store";
 import type { Quote, Side } from "@/lib/terminal/types";
@@ -23,6 +28,8 @@ import type { Quote, Side } from "@/lib/terminal/types";
 const DEFAULT_LOT_SIZE = "0.01";
 const STOP_DISTANCE = 0.0035;
 const TARGET_DISTANCE = 0.007;
+const SIMULATED_WIN_PERCENT = `${Math.round(SIMULATED_WIN_PROBABILITY * 100)}%`;
+const SIMULATED_LOSS_PERCENT = `${Math.round((1 - SIMULATED_WIN_PROBABILITY) * 100)}%`;
 
 type Signal = { side: Side | null; reason: string };
 type ActivityItem = { time: number; text: string };
@@ -32,24 +39,29 @@ type AiAnalysis = {
   summary: string;
 };
 
-function momentumSignal(quote: Quote | undefined, symbol: string): Signal {
-  const sessionOpen = market.sessionOpen[symbol];
-  const mid = quote ? (quote.bid + quote.ask) / 2 : 0;
-  const simulatedChange =
-    market.feedStatus.source === "simulated" && quote && quote.time > 0 && sessionOpen > 0
-      ? (mid / sessionOpen - 1) * 100
-      : undefined;
-  const change = quote?.dayChangePercent ?? simulatedChange;
-  if (!quote || quote.time <= 0 || typeof change !== "number" || !Number.isFinite(change)) {
-    return { side: null, reason: "Waiting for a valid daily price change." };
+function momentumSignal(quote: Quote | undefined, previousMid: number | null): Signal {
+  if (!quote || quote.time <= 0) {
+    return { side: null, reason: "Waiting for a valid live price." };
   }
-  if (change > 0) {
-    return { side: "buy", reason: `Daily momentum is up ${change.toFixed(2)}%.` };
+  const mid = (quote.bid + quote.ask) / 2;
+  const movement = previousMid === null ? 0 : mid - previousMid;
+  if (movement > 0) {
+    return { side: "buy", reason: "Recent live price movement is up." };
   }
-  if (change < 0) {
-    return { side: "sell", reason: `Daily momentum is down ${Math.abs(change).toFixed(2)}%.` };
+  if (movement < 0) {
+    return { side: "sell", reason: "Recent live price movement is down." };
   }
-  return { side: null, reason: "Waiting for a directional price move." };
+  if (
+    previousMid === null &&
+    typeof quote.dayChangePercent === "number" &&
+    Number.isFinite(quote.dayChangePercent) &&
+    quote.dayChangePercent !== 0
+  ) {
+    return quote.dayChangePercent > 0
+      ? { side: "buy", reason: "Initial direction follows the positive daily change." }
+      : { side: "sell", reason: "Initial direction follows the negative daily change." };
+  }
+  return { side: null, reason: "Waiting for a short-term live price move." };
 }
 
 function hasFreshLiveQuote(symbol: string): boolean {
@@ -60,8 +72,8 @@ function liveQuoteWaitReason(symbol: string): string {
   const feed = market.feedStatus;
   if (feed.source === "simulated") {
     return feed.error
-      ? `Live Biquote unavailable: ${feed.error} Simulated prices are disabled for Vantex.`
-      : "Waiting for live Biquote prices. Vantex will not trade simulated quotes.";
+      ? `Live Biquote unavailable: ${feed.error} Vantex requires live prices.`
+      : "Waiting for live Biquote prices. Only live quotes can be used.";
   }
   if (!feed.connected) return feed.error ?? "Live quote feed disconnected; waiting to reconnect.";
   if (feed.unavailable.includes(symbol)) return `No live ${feed.source} quote for ${symbol}.`;
@@ -80,8 +92,15 @@ export function VantexBot() {
   const leverage = useTerminal((state) => state.leverage);
   const positions = useTerminal((state) => state.positions);
   const bot = useTerminal((state) => state.vantexBot);
+  const configuredPositionLimit =
+    Number.isSafeInteger(bot.positionLimit) &&
+    bot.positionLimit >= 1 &&
+    bot.positionLimit <= MAX_VANTEX_POSITION_LIMIT
+      ? bot.positionLimit
+      : DEFAULT_VANTEX_POSITION_LIMIT;
   const [symbol, setSymbol] = useState(bot.symbol || "EURUSD");
   const [lotSize, setLotSize] = useState(String(bot.volume || Number(DEFAULT_LOT_SIZE)));
+  const [positionLimit, setPositionLimit] = useState(String(configuredPositionLimit));
   const [actionPending, setActionPending] = useState(false);
   const [commandError, setCommandError] = useState("");
   const [uiEvents, setUiEvents] = useState<ActivityItem[]>([]);
@@ -89,19 +108,34 @@ export function VantexBot() {
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState("");
   const running = bot.running;
-  const status = commandError || bot.status;
-  const events = [...uiEvents, ...bot.events].slice(0, 6);
-  const runStats = { wins: bot.wins, losses: bot.losses, closes: bot.closes };
+  const status = cleanLegacyDisplayCopy(commandError || bot.status);
+  const events = [...uiEvents, ...bot.events]
+    .slice(0, 6)
+    .map((event) => ({ ...event, text: cleanLegacyDisplayCopy(event.text) }));
+  const runStats = {
+    wins: bot.wins,
+    losses: bot.losses,
+    closes: bot.closes,
+    winRate: bot.closes > 0 ? `${((bot.wins / bot.closes) * 100).toFixed(1)}%` : "—",
+  };
 
   const quote = market.quotes[symbol];
   const selectedSpec = getSymbol(symbol);
   const liveQuoteAvailable = hasFreshLiveQuote(symbol);
   const signal = liveQuoteAvailable
-    ? symbol === "XAUUSD"
-      ? { side: null, reason: "Gold picks a random buy or sell direction for every trade." }
-      : momentumSignal(quote, symbol)
+    ? momentumSignal(quote, bot.lastObservedMid)
     : { side: null, reason: liveQuoteWaitReason(symbol) };
   const orderVolume = normalizeVolume(Number(lotSize));
+  const positionLimitValue = Number(positionLimit);
+  const validPositionLimit =
+    Number.isSafeInteger(positionLimitValue) &&
+    positionLimitValue >= 1 &&
+    positionLimitValue <= MAX_VANTEX_POSITION_LIMIT;
+  const targetPositionCount = running
+    ? configuredPositionLimit
+    : validPositionLimit
+      ? positionLimitValue
+      : configuredPositionLimit;
   const metrics = accountMetrics(positions, market.quotes, balance, leverage);
   const currentPrice =
     liveQuoteAvailable && quote && selectedSpec
@@ -110,10 +144,13 @@ export function VantexBot() {
   const botPositions = positions.filter((position) => position.comment.startsWith("Vantex"));
 
   useEffect(() => {
-    if (!bot.running) return;
-    setSymbol(bot.symbol);
-    setLotSize(bot.volume.toFixed(2));
-  }, [bot.running, bot.symbol, bot.volume]);
+    if (!hydrated) return;
+    setPositionLimit(String(configuredPositionLimit));
+    if (bot.running) {
+      setSymbol(bot.symbol);
+      setLotSize(bot.volume.toFixed(2));
+    }
+  }, [hydrated, bot.running, bot.symbol, bot.volume, configuredPositionLimit]);
 
   useEffect(() => {
     setAiAnalysis(null);
@@ -125,13 +162,21 @@ export function VantexBot() {
       setCommandError("Lot size must be between 0.01 and 100.00.");
       return;
     }
+    if (!validPositionLimit) {
+      setCommandError(
+        `Enter a whole number of positions from 1 to ${MAX_VANTEX_POSITION_LIMIT}.`,
+      );
+      return;
+    }
     setActionPending(true);
     setCommandError("");
     try {
-      const result = await startSharedVantexBot({ data: { symbol, volume: orderVolume } });
+      const result = await startSharedVantexBot({
+        data: { symbol, volume: orderVolume, positionLimit: positionLimitValue },
+      });
       useTerminal.setState(result.account);
     } catch (error) {
-      setCommandError(error instanceof Error ? error.message : "Unable to start the paper bot.");
+      setCommandError(error instanceof Error ? error.message : "Unable to start the bot.");
     } finally {
       setActionPending(false);
     }
@@ -144,7 +189,7 @@ export function VantexBot() {
       const result = await stopSharedVantexBot();
       useTerminal.setState(result.account);
     } catch (error) {
-      setCommandError(error instanceof Error ? error.message : "Unable to stop the paper bot.");
+      setCommandError(error instanceof Error ? error.message : "Unable to stop the bot.");
     } finally {
       setActionPending(false);
     }
@@ -204,7 +249,7 @@ export function VantexBot() {
             </span>
             <div>
               <p className="text-xs font-semibold tracking-widest text-accent">VANTEX</p>
-              <h1 className="text-lg font-semibold leading-6">AI Paper Bot</h1>
+              <h1 className="text-lg font-semibold leading-6">Vantex AI Bot</h1>
             </div>
           </div>
           <nav aria-label="Connected apps" className="flex items-center gap-2">
@@ -227,21 +272,20 @@ export function VantexBot() {
           <section className="rounded-2xl border border-line bg-panel p-5 md:p-7">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div className="max-w-2xl">
-                <p className="text-sm font-medium text-accent">THIRD APP · SHARED PAPER ACCOUNT</p>
+                <p className="text-sm font-medium text-accent">THIRD APP · SHARED ACCOUNT</p>
                 <h2 className="mt-2 text-2xl font-semibold tracking-tight md:text-3xl">
-                  Live-market paper trades, with randomized simulated exits.
+                  VANTEX AI — Intelligent Scalper Trading Bot
                 </h2>
                 <p className="mt-2 max-w-xl text-sm leading-6 text-mute">
-                  Vantex uses fresh Biquote prices and follows momentum on most symbols. Gold picks
-                  a random buy or sell direction, with simulated P/L that can swing both ways. No
-                  simulated quotes are used for entries.
+                  <span className="mb-1 block font-medium text-ink">Trade Smarter. Think Ahead.</span>
+                  {` VANTEX AI is an AI-assisted market analysis and strategy tool for fast-moving financial markets. It monitors available live quotes and price movements to surface potential opportunities, while trade outcomes are simulated with a ${SIMULATED_WIN_PERCENT} win probability. Grok analysis is available on demand and does not trigger trades.`}
                 </p>
               </div>
               <div
                 className={`flex min-h-10 items-center gap-2 rounded-full border px-3 text-sm ${running ? "border-up/40 bg-up/10 text-up" : "border-line bg-raised text-mute"}`}
               >
                 <span className={`size-2 rounded-full ${running ? "bg-up" : "bg-mute"}`} />
-                {running ? "Running paper cycles" : "Stopped"}
+                {running ? "Running cycles" : "Stopped"}
               </div>
             </div>
 
@@ -249,7 +293,7 @@ export function VantexBot() {
               <div className="flex min-w-0 items-start gap-3">
                 <ShieldCheck className="mt-0.5 size-5 shrink-0 text-accent" aria-hidden="true" />
                 <div className="min-w-0">
-                  <p className="font-medium">Paper mode only</p>
+                  <p className="font-medium">Bot status</p>
                   <p className="mt-1 text-sm leading-5 text-mute">{status}</p>
                 </div>
               </div>
@@ -264,14 +308,71 @@ export function VantexBot() {
                 ) : (
                   <Sparkles className="size-4" aria-hidden="true" />
                 )}
-                {bot.stopAfterClose ? "Stopping..." : running ? "Stop bot" : "Start paper bot"}
+                {bot.stopAfterClose ? "Stopping..." : running ? "Stop bot" : "Start bot"}
               </button>
             </div>
             <p className="mt-2 text-xs leading-5 text-mute">
-              The bot runs until you stop it; there is no win or trade-count cap. Keep at least one
-              app active. If all three apps close or suspend, it pauses and resumes when one is
-              active again.
+              The bot keeps up to {targetPositionCount} positions open at once and runs until you
+              stop it, staging new entries about 2 seconds apart. Keep at least one app active. If
+              all three apps close or suspend, it pauses and resumes when one is active again.
             </p>
+          </section>
+
+          <section
+            aria-labelledby="vantex-description"
+            className="rounded-2xl border border-line bg-panel p-5 md:p-7"
+          >
+            <div className="grid gap-6 lg:grid-cols-[minmax(0,1.7fr)_minmax(15rem,0.8fr)]">
+              <div>
+                <h2 id="vantex-description" className="text-lg font-semibold">
+                  Key Features
+                </h2>
+                <ul className="mt-4 grid gap-4 sm:grid-cols-2">
+                  <li className="text-sm leading-6 text-mute">
+                    <span className="font-medium text-ink">AI Market Analysis:</span> Request an
+                    on-demand Grok assessment of the current bid, ask, and daily direction. It does
+                    not control entries.
+                  </li>
+                  <li className="text-sm leading-6 text-mute">
+                    <span className="font-medium text-ink">Smart Signal Detection:</span> Uses live
+                    short-term price movement to identify potential BUY and SELL opportunities
+                    across supported instruments.
+                  </li>
+                  <li className="text-sm leading-6 text-mute">
+                    <span className="font-medium text-ink">Scalping Strategy:</span> Runs
+                    short-duration in-app cycles with simulated outcomes using a{" "}
+                    {`${SIMULATED_WIN_PERCENT} win probability.`}
+                  </li>
+                  <li className="text-sm leading-6 text-mute">
+                    <span className="font-medium text-ink">Multi-Market Support:</span> Includes
+                    Forex, Gold (XAUUSD), US30, NAS100, and other listed instruments.
+                  </li>
+                  <li className="text-sm leading-6 text-mute">
+                    <span className="font-medium text-ink">Live Monitoring:</span> Shows available
+                    market quotes, positions, and bot activity.
+                  </li>
+                  <li className="text-sm leading-6 text-mute">
+                    <span className="font-medium text-ink">Automated Strategy:</span> Runs Vantex
+                    cycles when started. It does not connect to a broker or submit external orders.
+                  </li>
+                  <li className="text-sm leading-6 text-mute">
+                    <span className="font-medium text-ink">Risk Controls:</span> Displays simulated
+                    win/loss bounds and lets you configure lot size.
+                  </li>
+                  <li className="text-sm leading-6 text-mute">
+                    <span className="font-medium text-ink">Activity Updates:</span> View detected
+                    signals, positions, and account activity in the dashboard.
+                  </li>
+                </ul>
+              </div>
+              <div className="rounded-xl border border-line bg-desk p-4">
+                <h3 className="font-semibold">Our Mission</h3>
+                <p className="mt-2 text-sm leading-6 text-mute">
+                  To combine artificial intelligence and advanced trading technology to make
+                  market analysis more intelligent, efficient, and accessible.
+                </p>
+              </div>
+            </div>
           </section>
 
           <CompanionPairingPanel />
@@ -296,7 +397,7 @@ export function VantexBot() {
                 <Gauge className="size-5 text-accent" aria-hidden="true" />
                 <h2 className="text-lg font-semibold">Strategy monitor</h2>
               </div>
-              <div className="mt-5 grid gap-3 sm:grid-cols-[minmax(0,1fr)_12rem]">
+              <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_12rem_12rem]">
                 <div>
                   <label className="block text-sm text-mute" htmlFor="vantex-symbol">
                     Instrument
@@ -337,6 +438,28 @@ export function VantexBot() {
                     0.01–100.00 lots per new trade. Change while the bot is stopped.
                   </p>
                 </div>
+                <div>
+                  <label className="block text-sm text-mute" htmlFor="vantex-position-limit">
+                    Positions to open at once
+                  </label>
+                  <input
+                    id="vantex-position-limit"
+                    aria-describedby="vantex-position-limit-hint"
+                    aria-invalid={!validPositionLimit}
+                    className="mt-2 min-h-12 w-full rounded-lg border border-line bg-desk px-3 font-mono text-ink"
+                    disabled={!hydrated || running}
+                    max={MAX_VANTEX_POSITION_LIMIT}
+                    min="1"
+                    onChange={(event) => setPositionLimit(event.target.value)}
+                    step="1"
+                    type="number"
+                    value={positionLimit}
+                  />
+                  <p id="vantex-position-limit-hint" className="mt-1 text-xs leading-5 text-mute">
+                    1–{MAX_VANTEX_POSITION_LIMIT} concurrent positions. Change while the bot is
+                    stopped; each new entry is staged about 2 seconds after the previous one.
+                  </p>
+                </div>
               </div>
 
               <div className="mt-4 grid grid-cols-2 gap-3">
@@ -349,11 +472,7 @@ export function VantexBot() {
                   <p
                     className={`mt-2 font-semibold ${signal.side === "buy" ? "text-up" : signal.side === "sell" ? "text-down" : "text-ink"}`}
                   >
-                    {symbol === "XAUUSD" && liveQuoteAvailable
-                      ? "RANDOM"
-                      : signal.side
-                        ? signal.side.toUpperCase()
-                        : "WAIT"}
+                    {signal.side ? signal.side.toUpperCase() : "WAIT"}
                   </p>
                   <p className="mt-1 text-xs leading-5 text-mute">{signal.reason}</p>
                 </div>
@@ -398,7 +517,7 @@ export function VantexBot() {
                     >
                       {aiAnalysis.direction.toUpperCase()}
                     </span>
-                    <p className="text-sm leading-5">{aiAnalysis.summary}</p>
+                    <p className="text-sm leading-5">{cleanLegacyDisplayCopy(aiAnalysis.summary)}</p>
                     <p className="col-start-2 text-xs capitalize text-mute">
                       {aiAnalysis.confidence} confidence
                     </p>
@@ -414,37 +533,42 @@ export function VantexBot() {
                 )}
               </div>
 
-              <div className="mt-3 grid grid-cols-3 gap-2">
+              <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
                 <RunStat label="Wins" value={String(runStats.wins)} />
                 <RunStat label="Losses" value={String(runStats.losses)} />
                 <RunStat label="Closed" value={String(runStats.closes)} />
+                <RunStat
+                  label={`Simulated win rate · ${SIMULATED_WIN_PERCENT} target`}
+                  value={runStats.winRate}
+                />
               </div>
+              <p className="mt-2 text-xs leading-5 text-mute">
+                Outcomes are generated with a 75% win probability; the measured rate varies by
+                sample and does not represent live-market performance or profitability.
+              </p>
 
               <div className="mt-4 rounded-xl border border-line p-4">
                 <p className="text-sm font-medium">Trade rules</p>
                 <ul className="mt-3 grid gap-2 text-sm text-mute sm:grid-cols-2">
                   <li>{lotSize || "—"} lots per entry</li>
-                  <li>One Vantex position at a time</li>
+                  <li>Up to {targetPositionCount} concurrent Vantex positions</li>
+                  <li>Entries are staggered about 2 seconds apart</li>
                   <li>
-                    Random close over 8 seconds; pip range scales to market volatility and time
+                    Simulated outcome probability: {SIMULATED_WIN_PERCENT} win,{" "}
+                    {SIMULATED_LOSS_PERCENT} loss
                   </li>
+                  <li>Generated simulated prices; closes after 8 seconds or on stop</li>
                   <li>
-                    {(SIMULATED_WIN_PROBABILITY * 100).toFixed(0)}% simulated win chance per close;
-                    actual results vary
-                  </li>
-                  <li>No automatic win or trade-count limit</li>
-                  <li>
-                    Protective SL {(STOP_DISTANCE * 100).toFixed(2)}% · TP{" "}
+                    Simulated loss cap {(STOP_DISTANCE * 100).toFixed(2)}% · win cap{" "}
                     {(TARGET_DISTANCE * 100).toFixed(2)}%
                   </li>
                 </ul>
               </div>
               <p className="mt-3 text-xs leading-5 text-mute">
-                Live quotes are required for entries; feed-simulated market quotes are ignored.
-                Automatic entries use a simple momentum rule, while the optional Grok snapshot
-                provides a separate on-demand assessment. Simulated exits may result in profit or
-                loss, with short-duration pip movement scaled to instrument volatility and elapsed
-                time. This remains paper-only.
+                Live quotes are required for entries; non-live market quotes are ignored.
+                Automatic entries follow short-term quote movement, while the optional Grok
+                snapshot provides a separate on-demand assessment. Trade outcomes are simulated;
+                no broker orders are placed.
               </p>
             </section>
 
@@ -531,7 +655,7 @@ export function VantexBot() {
 
           <footer className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-panel px-4 py-3 text-xs leading-5 text-mute">
             <span>
-              Simulated trading only. No FBS login, broker connection, or real-money orders.
+              No FBS login, broker connection, or real-money orders.
             </span>
             <span className="inline-flex items-center gap-1">
               Connected apps

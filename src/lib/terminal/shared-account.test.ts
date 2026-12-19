@@ -2,13 +2,33 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import type { Sql } from "../db.ts";
+import { cleanLegacyDisplayCopy } from "./display-copy.ts";
 import { persistSharedPaperAccount } from "./shared-account.persistence.ts";
 import {
   createStoppedVantexBot,
+  MAX_PAPER_ACCOUNT_BALANCE,
   parseSharedPaperAccount,
   sharedPaperAccountSchema,
   type SharedPaperAccount,
 } from "./shared-account.ts";
+import { preparePaperFundsTransaction, summarizePaperFundsTransactions } from "./paper-funds.ts";
+
+test("cleans legacy labels from account status and activity copy", () => {
+  assert.equal(
+    cleanLegacyDisplayCopy("Bot stopped. Start it to run live-market paper trades."),
+    "Bot stopped. Start it to run live-market trades.",
+  );
+  assert.equal(
+    cleanLegacyDisplayCopy(
+      "Paper server connected. Quotes are simulated — this desk is not a live brokerage.",
+    ),
+    "Trading server connected. Quotes are indicative — this desk is not a live brokerage.",
+  );
+  assert.equal(
+    cleanLegacyDisplayCopy("Bot stopped after reaching the 5-trade limit."),
+    "Bot stopped.",
+  );
+});
 
 const validAccount: SharedPaperAccount = {
   balance: 10_000,
@@ -46,6 +66,82 @@ test("legacy shared accounts parse with a stopped Vantex bot", () => {
   assert.deepEqual(parseSharedPaperAccount(legacyAccount).vantexBot, createStoppedVantexBot());
 });
 
+test("legacy Vantex bot state migrates its active trade count to a position limit", () => {
+  const legacyBot = Object.fromEntries(
+    Object.entries(validAccount.vantexBot).filter(
+      ([key]) => key !== "positionLimit" && key !== "activePositions",
+    ),
+  );
+  const state = {
+    ...legacyBot,
+    tradeLimit: 5,
+    ticket: 100_000,
+    openedAt: 1_700_000_000_000,
+    simulation: {
+      ticket: 100_000,
+      startedAt: 1_700_000_000_000,
+      targetPips: 2,
+      randomWalk: false,
+      currentPips: 0,
+    },
+  };
+  const migrated = parseSharedPaperAccount({ ...validAccount, vantexBot: state });
+  assert.equal(migrated.vantexBot.positionLimit, 5);
+  assert.deepEqual(migrated.vantexBot.activePositions, [
+    {
+      ticket: 100_000,
+      startedAt: state.simulation.startedAt,
+      targetPips: state.simulation.targetPips,
+    },
+  ]);
+});
+
+test("legacy quote-based counters reset before simulated results are collected", () => {
+  const legacyBot = Object.fromEntries(
+    Object.entries(validAccount.vantexBot).filter(([key]) => key !== "outcomeModel"),
+  );
+  const migrated = parseSharedPaperAccount({
+    ...validAccount,
+    vantexBot: {
+      ...legacyBot,
+      wins: 376,
+      losses: 238,
+      closes: 614,
+      events: [{ time: 1, text: "Old live-quote result" }],
+    },
+  });
+  assert.equal(migrated.vantexBot.outcomeModel, "simulated_75");
+  assert.equal(migrated.vantexBot.wins, 0);
+  assert.equal(migrated.vantexBot.losses, 0);
+  assert.equal(migrated.vantexBot.closes, 0);
+  assert.deepEqual(migrated.vantexBot.events, []);
+});
+
+test("Vantex migrates previously persisted per-position simulation state", () => {
+  const startedAt = 1_700_000_000_000;
+  const migrated = parseSharedPaperAccount({
+    ...validAccount,
+    vantexBot: {
+      ...validAccount.vantexBot,
+      activePositions: [
+        {
+          ticket: 100_000,
+          simulation: {
+            ticket: 100_000,
+            startedAt,
+            targetPips: 2,
+            randomWalk: false,
+            currentPips: 1,
+          },
+        },
+      ],
+    },
+  });
+  assert.deepEqual(migrated.vantexBot.activePositions, [
+    { ticket: 100_000, startedAt, targetPips: 2 },
+  ]);
+});
+
 test("shared account schema rejects invalid positions and unexpected account fields", () => {
   assert.equal(
     sharedPaperAccountSchema.safeParse({
@@ -56,6 +152,64 @@ test("shared account schema rejects invalid positions and unexpected account fie
   );
   assert.equal(
     sharedPaperAccountSchema.safeParse({ ...validAccount, userId: "another-user" }).success,
+    false,
+  );
+});
+
+test("paper deposits and withdrawals update the shared balance and ledger", () => {
+  const account: SharedPaperAccount = {
+    ...validAccount,
+    balance: 1_000,
+    positions: [],
+    paperFundsTransactions: [],
+  };
+
+  const deposit = preparePaperFundsTransaction(account, "deposit", 250.5, {}, 100);
+  assert.deepEqual(deposit, {
+    ok: true,
+    balance: 1_250.5,
+    transaction: { id: "100-0", createdAt: 100, direction: "deposit", amount: 250.5 },
+  });
+
+  const withdrawal = preparePaperFundsTransaction(
+    { ...account, paperFundsTransactions: [deposit.transaction] },
+    "withdrawal",
+    125.25,
+    {},
+    200,
+  );
+  assert.deepEqual(withdrawal, {
+    ok: true,
+    balance: 874.75,
+    transaction: { id: "200-1", createdAt: 200, direction: "withdrawal", amount: 125.25 },
+  });
+  assert.deepEqual(
+    summarizePaperFundsTransactions([deposit.transaction, withdrawal.transaction], 0),
+    { deposit: 250.5, withdrawal: 125.25 },
+  );
+  assert.deepEqual(
+    summarizePaperFundsTransactions([deposit.transaction, withdrawal.transaction], 150),
+    { deposit: 0, withdrawal: 125.25 },
+  );
+});
+
+test("paper funds reject invalid precision, overdraws, and balances beyond the shared limit", () => {
+  const account: SharedPaperAccount = {
+    ...validAccount,
+    balance: 100,
+    positions: [],
+    paperFundsTransactions: [],
+  };
+
+  assert.equal(preparePaperFundsTransaction(account, "deposit", 1.001, {}).ok, false);
+  assert.equal(preparePaperFundsTransaction(account, "withdrawal", 100.01, {}).ok, false);
+  assert.equal(
+    preparePaperFundsTransaction(
+      { ...account, balance: MAX_PAPER_ACCOUNT_BALANCE },
+      "deposit",
+      0.01,
+      {},
+    ).ok,
     false,
   );
 });
@@ -89,9 +243,31 @@ test("shared account persistence requires revision zero to create an account", a
     assert.deepEqual(await persistSharedPaperAccount(sql, "user-1", 1, validAccount), {
       revision: 2,
     });
+    const deposit = {
+      id: "funds-1",
+      createdAt: 1_700_000_000_001,
+      direction: "deposit" as const,
+      amount: 25,
+    };
+    const fundedAccount = {
+      ...validAccount,
+      balance: validAccount.balance + deposit.amount,
+      paperFundsTransactions: [deposit],
+    };
+    assert.deepEqual(await persistSharedPaperAccount(sql, "user-1", 2, fundedAccount), {
+      revision: 3,
+    });
+    const savedState = await sql.query<{ state: unknown }>(
+      "select state from shared_paper_accounts where user_id = $1",
+      ["user-1"],
+    );
+    assert.deepEqual(parseSharedPaperAccount(savedState[0]?.state).paperFundsTransactions, [
+      deposit,
+    ]);
+
     const competingWrites = await Promise.all([
-      persistSharedPaperAccount(sql, "user-1", 2, { ...validAccount, balance: 11_000 }),
-      persistSharedPaperAccount(sql, "user-1", 2, { ...validAccount, balance: 12_000 }),
+      persistSharedPaperAccount(sql, "user-1", 3, { ...validAccount, balance: 11_000 }),
+      persistSharedPaperAccount(sql, "user-1", 3, { ...validAccount, balance: 12_000 }),
     ]);
     assert.equal(competingWrites.filter(Boolean).length, 1);
     assert.equal(competingWrites.filter((result) => result === null).length, 1);

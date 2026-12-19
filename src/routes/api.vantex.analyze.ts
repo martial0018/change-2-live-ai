@@ -50,10 +50,10 @@ export const Route = createFileRoute("/api/vantex/analyze")({
             ? input.dayChangePercent
             : null;
         const prompt =
-          `Analyze this paper-trading snapshot only. Symbol: ${input.symbol} (${spec.description}). ` +
+          `Analyze this market snapshot only. Symbol: ${input.symbol} (${spec.description}). ` +
           `Bid: ${input.bid}; ask: ${input.ask}; mid: ${mid}; daily change: ${change === null ? "unknown" : `${change.toFixed(3)}%`}. ` +
           `Return strict JSON with keys direction ("buy", "sell", or "wait"), confidence ("low", "medium", or "high"), ` +
-          `and summary (one concise sentence under 180 characters). This is educational paper trading; do not claim certainty.`;
+          `and summary (one concise sentence under 180 characters). This is educational market analysis; do not claim certainty.`;
 
         try {
           const response = await fetch("https://api.x.ai/v1/chat/completions", {
@@ -68,7 +68,7 @@ export const Route = createFileRoute("/api/vantex/analyze")({
                 {
                   role: "system",
                   content:
-                    "You assess a single live market snapshot for a paper-trading demo. Return only valid JSON.",
+                    "You assess a single live market snapshot for a trading demo. Return only valid JSON.",
                 },
                 { role: "user", content: prompt },
               ],

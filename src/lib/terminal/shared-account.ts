@@ -8,16 +8,6 @@ import type {
   PriceAlert,
 } from "./types";
 
-const vantexBotSimulationSchema = z
-  .object({
-    ticket: z.number().int().positive(),
-    startedAt: z.number().int().nonnegative(),
-    targetPips: z.number().finite(),
-    randomWalk: z.boolean(),
-    currentPips: z.number().finite(),
-  })
-  .strict();
-
 const vantexBotEventSchema = z
   .object({
     time: z.number().int().nonnegative(),
@@ -25,39 +15,130 @@ const vantexBotEventSchema = z
   })
   .strict();
 
-export const vantexBotSchema = z
+export const MAX_HISTORY_DEALS = 2000;
+export const DEFAULT_VANTEX_POSITION_LIMIT = 1;
+export const MAX_VANTEX_POSITION_LIMIT = 10;
+
+const vantexBotStateSchema = z
   .object({
+    outcomeModel: z.literal("simulated_75"),
     running: z.boolean(),
     symbol: z.string().min(1).max(32),
     volume: z.number().finite().min(0.01).max(100),
+    positionLimit: z
+      .number()
+      .int()
+      .min(1)
+      .max(MAX_VANTEX_POSITION_LIMIT)
+      .default(DEFAULT_VANTEX_POSITION_LIMIT),
     status: z.string().max(512),
     wins: z.number().int().nonnegative(),
     losses: z.number().int().nonnegative(),
     closes: z.number().int().nonnegative(),
-    ticket: z.number().int().positive().nullable(),
-    openedAt: z.number().int().nonnegative().nullable(),
+    activePositions: z
+      .array(
+        z
+          .object({
+            ticket: z.number().int().positive(),
+            startedAt: z.number().int().nonnegative().nullable(),
+            targetPips: z.number().finite().nullable().default(null),
+          })
+          .strict(),
+      )
+      .max(MAX_VANTEX_POSITION_LIMIT)
+      .default([]),
+    lastEntryAt: z.number().int().nonnegative().nullable().default(null),
+    lastObservedMid: z.number().finite().positive().nullable().default(null),
     stopAfterClose: z.boolean(),
-    simulation: vantexBotSimulationSchema.nullable(),
     lastTickAt: z.number().int().nonnegative(),
     events: z.array(vantexBotEventSchema).max(6),
   })
   .strict();
 
+export const vantexBotSchema = z.preprocess((value) => {
+  if (!isRecord(value)) return value;
+  const migrated = { ...value };
+  const isSimulatedOutcomeModel = migrated.outcomeModel === "simulated_75";
+  const legacyTradeLimit = migrated.tradeLimit;
+  const legacyTicket = migrated.ticket;
+  const legacySimulation = migrated.simulation;
+  const legacyOpenedAt = migrated.openedAt;
+  const legacyActivePositions = migrated.activePositions;
+  for (const key of ["tradeLimit", "ticket", "openedAt", "simulation"]) {
+    delete migrated[key];
+  }
+  if (!isSimulatedOutcomeModel) {
+    migrated.wins = 0;
+    migrated.losses = 0;
+    migrated.closes = 0;
+    migrated.events = [];
+  }
+  migrated.outcomeModel = "simulated_75";
+  migrated.positionLimit ??=
+    typeof legacyTradeLimit === "number" && Number.isSafeInteger(legacyTradeLimit)
+      ? Math.min(MAX_VANTEX_POSITION_LIMIT, Math.max(1, legacyTradeLimit))
+      : DEFAULT_VANTEX_POSITION_LIMIT;
+  migrated.activePositions = Array.isArray(legacyActivePositions)
+    ? legacyActivePositions.map((item) => {
+        if (!isRecord(item)) return item;
+        const simulation = isRecord(item.simulation) ? item.simulation : null;
+        return {
+          ticket: item.ticket,
+          startedAt:
+            typeof item.startedAt === "number"
+              ? item.startedAt
+              : typeof simulation?.startedAt === "number"
+                ? simulation.startedAt
+                : null,
+          targetPips:
+            typeof item.targetPips === "number"
+              ? item.targetPips
+              : typeof simulation?.targetPips === "number"
+                ? simulation.targetPips
+                : null,
+        };
+      })
+    : typeof legacyTicket === "number"
+      ? [
+          {
+            ticket: legacyTicket,
+            startedAt:
+              isRecord(legacySimulation) && typeof legacySimulation.startedAt === "number"
+                ? legacySimulation.startedAt
+                : typeof legacyOpenedAt === "number"
+                  ? legacyOpenedAt
+                  : null,
+            targetPips:
+              isRecord(legacySimulation) && typeof legacySimulation.targetPips === "number"
+                ? legacySimulation.targetPips
+                : null,
+          },
+        ]
+      : [];
+  migrated.lastObservedMid ??= null;
+  migrated.lastEntryAt ??= null;
+  return migrated;
+}, vantexBotStateSchema);
+
 export type VantexBotState = z.infer<typeof vantexBotSchema>;
+
+export const MAX_PAPER_ACCOUNT_BALANCE = 1_000_000_000;
 
 export function createStoppedVantexBot(): VantexBotState {
   return {
+    outcomeModel: "simulated_75",
     running: false,
     symbol: "EURUSD",
     volume: 0.01,
-    status: "Bot stopped. Start it to run live-market paper trades.",
+    positionLimit: DEFAULT_VANTEX_POSITION_LIMIT,
+    status: "Bot stopped. Start it to run quote-guided strategy cycles.",
     wins: 0,
     losses: 0,
     closes: 0,
-    ticket: null,
-    openedAt: null,
+    activePositions: [],
+    lastEntryAt: null,
+    lastObservedMid: null,
     stopAfterClose: false,
-    simulation: null,
     lastTickAt: 0,
     events: [],
   };
@@ -139,13 +220,13 @@ const priceAlertSchema = z
 
 export const sharedPaperAccountSchema = z
   .object({
-    balance: z.number().finite().min(-1_000_000_000).max(1_000_000_000),
+    balance: z.number().finite().min(-MAX_PAPER_ACCOUNT_BALANCE).max(MAX_PAPER_ACCOUNT_BALANCE),
     leverage: z.number().int().min(1).max(1000),
     paperFundsTransactions: z.array(fundsTransactionSchema).max(500),
     ticketSeq: z.number().int().positive(),
     positions: z.array(positionSchema).max(500),
     orders: z.array(pendingOrderSchema).max(500),
-    history: z.array(historyDealSchema).max(300),
+    history: z.array(historyDealSchema).max(MAX_HISTORY_DEALS),
     journal: z.array(journalEntrySchema).max(200),
     alerts: z.array(priceAlertSchema).max(500),
     vantexBot: vantexBotSchema,

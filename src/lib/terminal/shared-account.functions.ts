@@ -5,6 +5,7 @@ import { getSql } from "@/lib/db";
 import { getLiveQuotesSnapshot } from "./live-quotes.server";
 import { normalizeVolume } from "./math";
 import {
+  MAX_VANTEX_POSITION_LIMIT,
   parseSharedPaperAccount,
   sharedPaperAccountSchema,
   type SharedPaperAccount,
@@ -48,14 +49,14 @@ async function updateVantexBot(
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const stored = await readStoredAccount(userId);
     if (!stored) {
-      throw new Error("The shared paper account is not ready yet. Wait for sync and try again.");
+      throw new Error("The shared account is not ready yet. Wait for sync and try again.");
     }
     const account = update(stored.account);
     if (account === stored.account) return stored;
     const saved = await persistSharedPaperAccount(sql, userId, stored.revision, account);
     if (saved) return { revision: saved.revision, account };
   }
-  throw new Error("The shared paper account kept changing. Wait for sync and try again.");
+  throw new Error("The shared account kept changing. Wait for sync and try again.");
 }
 
 export const syncSharedPaperAccount = createServerFn({ method: "POST" })
@@ -66,6 +67,7 @@ const startBotInputSchema = z
   .object({
     symbol: z.string().min(1).max(32),
     volume: z.number().finite().min(0.01).max(100),
+    positionLimit: z.number().int().min(1).max(MAX_VANTEX_POSITION_LIMIT),
   })
   .strict();
 
@@ -141,7 +143,7 @@ export const startSharedVantexBot = createServerFn({ method: "POST" })
     const volume = normalizeVolume(data.volume);
     if (volume === null) throw new Error("Lot size must be between 0.01 and 100.00.");
     const started = await updateVantexBot(context.userId, (account) =>
-      startVantexBot(account, data.symbol, volume),
+      startVantexBot(account, data.symbol, volume, data.positionLimit),
     );
     return (await syncAccountForUser(context.userId)) ?? started;
   });
@@ -200,7 +202,7 @@ async function saveAccountForUser(
   );
   const row = current[0];
   if (!row) {
-    throw new Error("The shared paper account changed during save; reload and retry.");
+    throw new Error("The shared account changed during save; reload and retry.");
   }
   return {
     status: "conflict" as const,
@@ -229,7 +231,7 @@ async function syncAccountForUser(userId: string) {
 
   const latest = await readStoredAccount(userId);
   if (!latest) {
-    throw new Error("The shared paper account disappeared during a bot tick.");
+    throw new Error("The shared account disappeared during a bot tick.");
   }
   return latest;
 }

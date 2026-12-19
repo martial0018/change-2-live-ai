@@ -15,7 +15,7 @@ export const Route = createRootRoute({
       {
         name: "description",
         content:
-          "Meridian Terminal is a paper-trading desk with a market watch, candlestick chart, and order ticket.",
+          "Meridian Terminal is a multi-asset trading desk with a market watch, candlestick chart, and order ticket.",
       },
     ],
     links: [

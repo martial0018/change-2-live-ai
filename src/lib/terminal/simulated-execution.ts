@@ -31,7 +31,7 @@ export function randomClosePips(
   random: () => number = Math.random,
 ): number {
   if (!Number.isFinite(durationMs) || durationMs < 0) {
-    throw new Error("Simulation duration must be a non-negative finite value.");
+    throw new Error("Trade duration must be a non-negative finite value.");
   }
   const pipSize = pipSizeOf(spec);
   // Market volatility accumulates with the square root of elapsed time.
@@ -56,10 +56,10 @@ export function randomWalkPips(
   random: () => number = Math.random,
 ): number {
   if (!Number.isFinite(currentPips)) {
-    throw new Error("Current simulated pips must be finite.");
+    throw new Error("Current pip value must be finite.");
   }
   if (!Number.isFinite(durationMs) || durationMs < 0) {
-    throw new Error("Simulation duration must be a non-negative finite value.");
+    throw new Error("Trade duration must be a non-negative finite value.");
   }
   const pipSize = pipSizeOf(spec);
   const step = (random() * 2 - 1) * maxMarketMovePips(position, spec, durationMs);
@@ -73,13 +73,13 @@ export function randomTradeSide(random: () => number = Math.random): Side {
 
 export function interpolatePips(targetPips: number, progress: number): number {
   if (!Number.isFinite(targetPips) || !Number.isFinite(progress)) {
-    throw new Error("Simulated pips and progress must be finite.");
+    throw new Error("Pip value and progress must be finite.");
   }
   return targetPips * Math.min(1, Math.max(0, progress));
 }
 
 export function simulatedPriceFromPips(position: Position, spec: SymbolSpec, pips: number): number {
-  if (!Number.isFinite(pips)) throw new Error("Simulated close pips must be finite.");
+  if (!Number.isFinite(pips)) throw new Error("Close pip value must be finite.");
   const direction = position.side === "buy" ? 1 : -1;
   return roundPx(position.openPrice + direction * pips * pipSizeOf(spec), spec.digits);
 }

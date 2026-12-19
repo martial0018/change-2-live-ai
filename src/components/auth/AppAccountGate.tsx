@@ -15,7 +15,7 @@ export function AppAccountGate({
         <main className="grid min-h-dvh place-items-center bg-desk px-4 py-8 text-ink">
           <section className="w-full max-w-md space-y-4 rounded-lg border border-line bg-panel p-6 shadow-xl">
             <p className="font-mono text-data uppercase tracking-widest text-mute">
-              Shared paper account
+              Shared account
             </p>
             <h1 className="text-xl font-semibold">Sign in to see your trades</h1>
             <p className="text-sm leading-6 text-mute">

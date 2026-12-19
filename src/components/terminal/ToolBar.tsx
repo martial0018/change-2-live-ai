@@ -110,7 +110,7 @@ function LiveDot() {
   return (
     <span className="ml-auto flex shrink-0 items-center gap-2 pr-2 text-tick text-mute">
       <span className={`size-2 rounded-full ${live ? "bg-up" : "bg-faint"}`} />
-      {live ? "Live paper" : "Connecting"}
+      {live ? "Live quotes" : "Connecting"}
     </span>
   );
 }

@@ -309,7 +309,8 @@ function OrderDialog({ symbol: initialSymbol }: { symbol: string }) {
           </button>
         )}
         <p className="text-tick text-faint">
-          Paper fills only. Sell hits the bid; buy hits the ask. Quotes may be live or simulated.
+          Orders are not sent to a broker. Sell hits the bid; buy hits the ask. Quotes may be live or
+          indicative.
         </p>
       </div>
     </Modal>
@@ -550,13 +551,12 @@ function AboutDialog() {
     <Modal title="About Meridian">
       <div className="grid gap-3 text-data text-ink">
         <p>
-          Meridian is a paper-trading desk laid out like a classic multi-asset workstation: market
-          watch, chart, order ticket, and a toolbox for positions, exposure, history, and the
-          journal.
+          Meridian is a multi-asset trading desk laid out like a classic workstation: market watch,
+          chart, order ticket, and a toolbox for positions, exposure, history, and the journal.
         </p>
         <p className="text-mute">
-          It is not MetaTrader, not a brokerage, and not connected to a live market. Quotes are a
-          simulated walk around a starting price. Fills use the bid and ask, including the spread.
+          It is not MetaTrader or a brokerage, and orders are not sent to a broker. Quotes may be
+          live or indicative. Fills use the bid and ask, including the spread.
         </p>
         <ul className="grid gap-1 text-mute">
           <li>F9 opens a new order.</li>

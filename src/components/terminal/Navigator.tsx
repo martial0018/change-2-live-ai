@@ -31,7 +31,7 @@ export function Navigator() {
       <div className="min-h-0 flex-1 overflow-auto px-2 py-2 text-data scroll-thin">
         <Group label="Accounts" open={open.account} onToggle={() => setOpen((s) => ({ ...s, account: !s.account }))}>
           <p className="py-1 pl-3 text-ink">
-            Paper {hydrated ? `${formatMoney(balance)} USD` : "—"}
+            Balance {hydrated ? `${formatMoney(balance)} USD` : "—"}
           </p>
           <p className="pb-1 pl-3 text-tick text-mute">Leverage 1:{leverage} · stop out 50%</p>
         </Group>
@@ -76,7 +76,7 @@ export function Navigator() {
             </ul>
           )}
         </Group>
-        <p className="mt-3 text-tick text-faint">Experts and scripts stay off on a paper desk.</p>
+        <p className="mt-3 text-tick text-faint">Experts and scripts are unavailable.</p>
       </div>
     </section>
   );

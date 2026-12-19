@@ -216,7 +216,7 @@ export function MarketRuntime({ source = "meridian" }: { source?: MarketRuntimeS
             !result.account.vantexBot.running;
           applyRemote(result.account, result.revision);
           if (shouldNotify) {
-            showNotice("Another app updated the paper account. Its latest state was loaded.", 5000);
+            showNotice("Another app updated the shared account. Its latest state was loaded.", 5000);
           }
           return;
         }
@@ -265,11 +265,11 @@ export function MarketRuntime({ source = "meridian" }: { source?: MarketRuntimeS
       if (remote) {
         applyRemote(remote.account, remote.revision);
         attachStoreSubscription();
-        showNotice("Shared paper account connected.", 2500);
+        showNotice("Shared account connected.", 2500);
         return;
       }
       if (source !== "vantex") {
-        showNotice("No shared paper account is ready yet. Open Vantex once to initialize it.");
+        showNotice("No shared account is ready yet. Open Vantex once to initialize it.");
         return;
       }
       const account = captureSnapshot();
@@ -277,7 +277,7 @@ export function MarketRuntime({ source = "meridian" }: { source?: MarketRuntimeS
       if (disposed) return;
       if (result.status === "conflict") {
         applyRemote(result.account, result.revision);
-        showNotice("Shared paper account connected.", 2500);
+        showNotice("Shared account connected.", 2500);
         attachStoreSubscription();
         return;
       }
@@ -290,7 +290,7 @@ export function MarketRuntime({ source = "meridian" }: { source?: MarketRuntimeS
         pendingSnapshot = current;
         scheduleSave();
       }
-      showNotice("Vantex paper account is now shared across the apps.", 4500);
+      showNotice("Vantex account is now shared across the apps.", 4500);
     };
 
     const refresh = async () => {
@@ -310,7 +310,7 @@ export function MarketRuntime({ source = "meridian" }: { source?: MarketRuntimeS
             !useTerminal.getState().vantexBot.running && !remote.account.vantexBot.running;
           applyRemote(remote.account, remote.revision);
           attachStoreSubscription();
-          if (shouldNotify) showNotice("Paper account updated from another app.", 2500);
+          if (shouldNotify) showNotice("Account updated from another app.", 2500);
         } else if (syncNoticeRef.current?.startsWith("Account sync failed:")) {
           showNotice(null);
         }

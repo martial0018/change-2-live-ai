@@ -36,6 +36,8 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } f
 import { ChartPane } from "@/components/terminal/ChartPane";
 import { hasUsableQuote, market } from "@/lib/terminal/engine";
 import { formatChange, formatMoney, formatPrice, formatStamp } from "@/lib/terminal/math";
+import { summarizePaperFundsTransactions } from "@/lib/terminal/paper-funds";
+import { cleanLegacyDisplayCopy } from "@/lib/terminal/display-copy";
 import { getSymbol, pointOf, SYMBOLS } from "@/lib/terminal/symbols";
 import { useMarketRev, useTerminal } from "@/lib/terminal/store";
 import { accountMetrics, floatingOf } from "@/lib/terminal/trading";
@@ -44,6 +46,7 @@ import {
   type ChartType,
   type Indicators,
   type MobilePane,
+  type PaperFundsDirection,
   type Timeframe,
 } from "@/lib/terminal/types";
 
@@ -298,7 +301,7 @@ function describeFeed(feed = market.feedStatus): string {
   const reason = feed.error
     ? `Live quotes unavailable: ${feed.error}.`
     : "Live quotes are not configured.";
-  return `Simulated prices. ${reason}`;
+  return `Indicative prices. ${reason}`;
 }
 
 function feedBadgeText(feed = market.feedStatus): string {
@@ -355,6 +358,7 @@ export function PhoneApp() {
   const [histPeriod, setHistPeriod] = useState<HistPeriod>("quarter");
   const [histPick, setHistPick] = useState(false);
   const [histReport, setHistReport] = useState(false);
+  const [balanceOperationsOpen, setBalanceOperationsOpen] = useState(false);
   const [radialMenuOpen, setRadialMenuOpen] = useState(false);
   const screenTapOriginRef = useRef<{ x: number; y: number } | null>(null);
   const screenTapMovedRef = useRef(false);
@@ -473,9 +477,8 @@ export function PhoneApp() {
             <button
               type="button"
               className="flex size-11 items-center justify-center text-[#514b4b]"
-              aria-label="Balance operations unavailable in demo mode"
-              title="Balance operations are unavailable in demo mode"
-              disabled
+              aria-label="Balance operations"
+              onClick={() => setBalanceOperationsOpen(true)}
             >
               <BalanceOperationsIcon className="size-6" />
             </button>
@@ -503,6 +506,7 @@ export function PhoneApp() {
               type="button"
               className="flex size-11 items-center justify-center text-[#514b4b]"
               aria-label="Balance operations"
+              onClick={() => setBalanceOperationsOpen(true)}
             >
               <span className="relative flex size-7 items-center justify-center">
                 <RefreshCw className="size-7" />
@@ -551,7 +555,7 @@ export function PhoneApp() {
           className="shrink-0 border-b border-[#f0dfc0] bg-[#fff8e9] px-3 py-1.5 text-[11px] leading-4 text-[#805d29]"
           title={feed.error}
         >
-          Biquote unavailable — showing simulated prices
+          Biquote unavailable — showing indicative prices
         </div>
       ) : null}
       {pane === "quotes" &&
@@ -717,6 +721,9 @@ export function PhoneApp() {
         </div>
       ) : null}
       {menu ? <PhoneMenu onClose={() => setMenu(false)} onSelectPane={setMobilePane} /> : null}
+      {balanceOperationsOpen ? (
+        <PhoneBalanceOperations onClose={() => setBalanceOperationsOpen(false)} />
+      ) : null}
       {histPick ? (
         <div
           className="mt5-scrim fixed inset-0 z-30 flex items-end"
@@ -1909,16 +1916,19 @@ function PhoneHistory({
 }) {
   const hydrated = useTerminal((s) => s.hydrated);
   const history = useTerminal((s) => s.history);
+  const paperFundsTransactions = useTerminal((s) => s.paperFundsTransactions);
   const [tab, setTab] = useState<"positions" | "orders" | "deals">("positions");
   if (!hydrated) return <p className="px-4 py-6 text-data text-mute">Restoring account…</p>;
   const cutoff = HIST_SPAN[period] === 0 ? 0 : Date.now() - HIST_SPAN[period];
+  const funds = summarizePaperFundsTransactions(paperFundsTransactions, cutoff);
   const rows = history
     .filter((deal) => deal.closeTime >= cutoff && (symbol == null || deal.symbol === symbol))
     .sort((a, b) => (sort === "profit" ? b.profit - a.profit : b.closeTime - a.closeTime));
   const profit = rows.reduce((sum, deal) => sum + deal.profit, 0);
   const summary = [
     ["Profit:", profit],
-    ["Deposit", 0],
+    ["Deposit", funds.deposit],
+    ["Withdrawal:", -funds.withdrawal],
     ["Swap:", 0],
     ["Commission:", 0],
     ["Balance:", profit],
@@ -1928,7 +1938,8 @@ function PhoneHistory({
     ["orders", "ORDERS"],
     ["deals", "DEALS"],
   ] as const;
-  const empty = tab === "orders" || rows.length === 0;
+  const empty =
+    tab === "orders" || (rows.length === 0 && funds.deposit === 0 && funds.withdrawal === 0);
   return (
     <div className="flex h-full min-h-0 flex-col bg-desk">
       <div className="flex shrink-0">
@@ -2023,6 +2034,168 @@ function PhoneHistory({
   );
 }
 
+function PhoneBalanceOperations({ onClose }: { onClose: () => void }) {
+  const transactPaperFunds = useTerminal((state) => state.transactPaperFunds);
+  const [direction, setDirection] = useState<PaperFundsDirection | null>(null);
+  const [amount, setAmount] = useState("");
+  const [notice, setNotice] = useState("");
+  const title =
+    direction === "deposit" ? "Deposit" : direction === "withdrawal" ? "Withdrawal" : "Balance";
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
+
+  const submit = () => {
+    if (!direction) return;
+    const result = transactPaperFunds(direction, Number(amount));
+    if (!result.ok) {
+      setNotice(result.error);
+      return;
+    }
+    onClose();
+  };
+
+  return (
+    <div className="mt5-scrim fixed inset-0 z-40 flex items-end" onClick={onClose}>
+      <section
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="phone-balance-operations-title"
+        className="w-full rounded-t-[20px] bg-[#fafafa] pb-[max(24px,var(--spacing-safe))] text-[#111]"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <div className="mx-auto mt-1 h-1 w-[42px] rounded-full bg-[#d0d0d0]" />
+        <header className="flex h-[54px] items-center justify-between px-5">
+          {direction ? (
+            <button
+              type="button"
+              aria-label="Back to balance operations"
+              className="flex size-6 items-center justify-center text-[#6d777e]"
+              onClick={() => {
+                setDirection(null);
+                setAmount("");
+                setNotice("");
+              }}
+            >
+              <ChevronLeft className="size-6" />
+            </button>
+          ) : null}
+          <h2
+            id="phone-balance-operations-title"
+            className={`${direction ? "flex-1 text-center" : ""} text-[16px] font-normal leading-5`}
+          >
+            {title}
+          </h2>
+          <button
+            type="button"
+            aria-label="Close balance operations"
+            className="flex size-6 items-center justify-center text-[#6d777e]"
+            onClick={onClose}
+          >
+            <X className="size-5" strokeWidth={2.25} />
+          </button>
+        </header>
+        <div className="mx-5 h-px bg-[#e4e4e4]" />
+        {direction ? (
+          <form
+            className="grid gap-5 px-6 pb-7 pt-6"
+            onSubmit={(event) => {
+              event.preventDefault();
+              submit();
+            }}
+          >
+            <label className="grid gap-2 text-sm text-[#6d777e]">
+              Amount (USD)
+              <input
+                autoFocus
+                type="number"
+                min="0.01"
+                step="0.01"
+                inputMode="decimal"
+                value={amount}
+                onChange={(event) => {
+                  setAmount(event.target.value);
+                  setNotice("");
+                }}
+                className="h-14 rounded-lg border border-[#d6d6d6] bg-white px-4 text-xl text-[#111] outline-none focus:border-[#258f4f]"
+                placeholder="0.00"
+              />
+            </label>
+            {notice ? (
+              <p role="status" className="text-sm text-[#b3261e]">
+                {notice}
+              </p>
+            ) : null}
+            <button
+              type="submit"
+              className="h-14 rounded-lg bg-[#258f4f] text-base font-medium text-white disabled:opacity-50"
+              disabled={!amount.trim()}
+            >
+              Confirm {direction}
+            </button>
+            <p className="text-center text-xs leading-5 text-[#6d777e]">
+              Account preview only. No real payments are processed.
+            </p>
+          </form>
+        ) : (
+          <div className="py-1">
+            <button
+              type="button"
+              className="flex h-[60px] w-full items-center gap-5 px-6 text-left text-[14px] leading-5 text-[#161616]"
+              onClick={() => window.location.assign("/fbs")}
+            >
+              <PhoneFundingIcon direction="deposit" />
+              <span>Deposit</span>
+            </button>
+            <button
+              type="button"
+              className="flex h-[60px] w-full items-center gap-5 px-6 text-left text-[14px] leading-5 text-[#161616]"
+              onClick={() => setDirection("withdrawal")}
+            >
+              <PhoneFundingIcon direction="withdrawal" />
+              <span>Withdrawal</span>
+            </button>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
+
+function PhoneFundingIcon({ direction }: { direction: PaperFundsDirection }) {
+  return (
+    <svg
+      viewBox="0 0 32 32"
+      className="size-5 shrink-0"
+      fill="none"
+      stroke="#6d777e"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {direction === "deposit" ? (
+        <>
+          <path d="M16 3v20" />
+          <path d="m8 15 8 8 8-8" />
+          <path d="M4 29h24" />
+        </>
+      ) : (
+        <>
+          <path d="M16 29V9" />
+          <path d="m8 17 8-8 8 8" />
+          <path d="M4 29h24" />
+        </>
+      )}
+    </svg>
+  );
+}
+
 function EmptyHistory() {
   return (
     <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-6 bg-white text-[#bcbec1]">
@@ -2052,7 +2225,7 @@ function PhoneMessages() {
         <li key={`${entry.time}-${index}`} className="border-b border-line px-3 py-2">
           <p className="text-tick text-faint">{formatStamp(entry.time)}</p>
           <p className={`mt-1 text-data ${entry.level === "error" ? "text-down" : "text-ink"}`}>
-            {entry.text}
+            {cleanLegacyDisplayCopy(entry.text)}
           </p>
         </li>
       ))}

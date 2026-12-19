@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { market } from "@/lib/terminal/engine";
 import { formatMoney, formatPrice, formatStamp } from "@/lib/terminal/math";
+import { cleanLegacyDisplayCopy } from "@/lib/terminal/display-copy";
 import { getSymbol } from "@/lib/terminal/symbols";
 import { useMarketRev, useTerminal } from "@/lib/terminal/store";
 import { accountMetrics, floatingOf } from "@/lib/terminal/trading";
@@ -315,7 +316,7 @@ function JournalPanel() {
         <li key={`${entry.time}-${index}`} className="grid grid-cols-[auto_1fr] gap-3 border-b border-line px-3 py-1.5 text-data">
           <time className="font-mono text-tick text-faint">{formatStamp(entry.time)}</time>
           <span className={entry.level === "error" ? "text-down" : entry.level === "trade" ? "text-ink" : "text-mute"}>
-            {entry.text}
+            {cleanLegacyDisplayCopy(entry.text)}
           </span>
         </li>
       ))}

@@ -22,7 +22,7 @@ function position(overrides: Partial<Position> = {}): Position {
     sl: 1.07622,
     tp: 1.08756,
     openTime: 1,
-    comment: "Vantex paper bot",
+    comment: "Vantex AI bot",
     ...overrides,
   };
 }
