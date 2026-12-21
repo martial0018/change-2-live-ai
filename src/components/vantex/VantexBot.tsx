@@ -1,10 +1,15 @@
 import { useEffect, useState } from "react";
 import {
+  ArrowDownRight,
+  ArrowUpRight,
   Activity,
+  BarChart3,
   Bot,
   CircleStop,
+  ChevronDown,
   ExternalLink,
   Gauge,
+  Radio,
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
@@ -107,6 +112,10 @@ export function VantexBot() {
   const [aiAnalysis, setAiAnalysis] = useState<AiAnalysis | null>(null);
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState("");
+  const [quoteTrail, setQuoteTrail] = useState<{ symbol: string; values: number[] }>({
+    symbol: "",
+    values: [],
+  });
   const running = bot.running;
   const status = cleanLegacyDisplayCopy(commandError || bot.status);
   const events = [...uiEvents, ...bot.events]
@@ -120,6 +129,7 @@ export function VantexBot() {
   };
 
   const quote = market.quotes[symbol];
+  const quoteMid = quote ? (quote.bid + quote.ask) / 2 : null;
   const selectedSpec = getSymbol(symbol);
   const liveQuoteAvailable = hasFreshLiveQuote(symbol);
   const signal = liveQuoteAvailable
@@ -137,11 +147,15 @@ export function VantexBot() {
       ? positionLimitValue
       : configuredPositionLimit;
   const metrics = accountMetrics(positions, market.quotes, balance, leverage);
+  const botPositions = positions.filter((position) => position.comment.startsWith("Vantex"));
+  const positionCapacityPercent = Math.min(
+    100,
+    Math.round((botPositions.length / Math.max(targetPositionCount, 1)) * 100),
+  );
   const currentPrice =
     liveQuoteAvailable && quote && selectedSpec
       ? formatPrice((quote.bid + quote.ask) / 2, selectedSpec.digits)
       : "\u2014";
-  const botPositions = positions.filter((position) => position.comment.startsWith("Vantex"));
 
   useEffect(() => {
     if (!hydrated) return;
@@ -157,15 +171,22 @@ export function VantexBot() {
     setAiError("");
   }, [symbol]);
 
+  useEffect(() => {
+    if (!liveQuoteAvailable || quoteMid === null) return;
+    setQuoteTrail((current) => {
+      const values = current.symbol === symbol ? current.values : [];
+      if (values.at(-1) === quoteMid) return current;
+      return { symbol, values: [...values, quoteMid].slice(-32) };
+    });
+  }, [liveQuoteAvailable, quoteMid, symbol]);
+
   const startBot = async () => {
     if (orderVolume === null) {
       setCommandError("Lot size must be between 0.01 and 100.00.");
       return;
     }
     if (!validPositionLimit) {
-      setCommandError(
-        `Enter a whole number of positions from 1 to ${MAX_VANTEX_POSITION_LIMIT}.`,
-      );
+      setCommandError(`Enter a whole number of positions from 1 to ${MAX_VANTEX_POSITION_LIMIT}.`);
       return;
     }
     setActionPending(true);
@@ -239,10 +260,10 @@ export function VantexBot() {
   };
 
   return (
-    <div className="min-h-dvh bg-desk text-ink">
+    <div className="mx-auto min-h-dvh max-w-[430px] bg-desk text-ink md:max-w-none">
       <MarketRuntime source="vantex" />
-      <div className="mx-auto max-w-6xl px-4 pb-8 pt-4 md:px-8 md:pt-6">
-        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4">
+      <div className="mx-auto max-w-6xl px-3 pb-8 pt-3 sm:px-4 md:px-8 md:pt-6">
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3 md:pb-4">
           <div className="flex items-center gap-3">
             <span className="flex size-11 items-center justify-center rounded-xl bg-accent/15 text-accent">
               <Bot className="size-6" aria-hidden="true" />
@@ -252,15 +273,18 @@ export function VantexBot() {
               <h1 className="text-lg font-semibold leading-6">Vantex AI Bot</h1>
             </div>
           </div>
-          <nav aria-label="Connected apps" className="flex items-center gap-2">
+          <nav
+            aria-label="Connected apps"
+            className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto"
+          >
             <a
-              className="min-h-11 rounded-lg border border-line px-3 py-2 text-sm text-mute hover:bg-raised hover:text-ink"
+              className="flex min-h-11 items-center justify-center rounded-lg border border-line px-3 py-2 text-sm text-mute hover:bg-raised hover:text-ink"
               href="/"
             >
               Meridian
             </a>
             <a
-              className="min-h-11 rounded-lg border border-line px-3 py-2 text-sm text-mute hover:bg-raised hover:text-ink"
+              className="flex min-h-11 items-center justify-center rounded-lg border border-line px-3 py-2 text-sm text-mute hover:bg-raised hover:text-ink"
               href="/fbs"
             >
               FBS
@@ -268,32 +292,65 @@ export function VantexBot() {
           </nav>
         </header>
 
-        <main className="mt-5 space-y-4">
-          <section className="rounded-2xl border border-line bg-panel p-5 md:p-7">
+        <nav aria-label="VANTEX dashboard sections" className="mt-3 overflow-x-auto scroll-thin sm:mt-4">
+          <div className="grid grid-cols-4 gap-1 border-b border-line pb-2 sm:flex sm:min-w-max sm:gap-2 sm:pb-3">
+            {[
+              ["Overview", "#overview"],
+              ["Strategy", "#strategy"],
+              ["Positions", "#positions"],
+              ["Activity", "#activity"],
+            ].map(([label, href]) => (
+              <a
+                key={href}
+                className="flex min-h-11 items-center justify-center rounded-lg px-1 text-center text-xs text-mute transition-colors hover:bg-raised hover:text-ink sm:px-3 sm:text-sm"
+                href={href}
+              >
+                {label}
+              </a>
+            ))}
+          </div>
+        </nav>
+
+        <main className="mt-3 space-y-3 sm:mt-5 sm:space-y-4">
+          <section
+            id="overview"
+            className="relative overflow-hidden rounded-2xl border border-accent/25 bg-gradient-to-br from-accent/10 via-panel to-panel p-4 sm:p-5 md:p-7"
+          >
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -right-20 -top-24 size-64 rounded-full bg-accent/10 blur-3xl"
+            />
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div className="max-w-2xl">
-                <p className="text-sm font-medium text-accent">THIRD APP · SHARED ACCOUNT</p>
+                <p className="flex items-center gap-2 text-xs font-semibold tracking-[0.18em] text-accent">
+                  <Bot className="size-4" aria-hidden="true" />
+                  VANTEX INTELLIGENCE · SHARED ACCOUNT
+                </p>
                 <h2 className="mt-2 text-2xl font-semibold tracking-tight md:text-3xl">
                   VANTEX AI — Intelligent Scalper Trading Bot
                 </h2>
                 <p className="mt-2 max-w-xl text-sm leading-6 text-mute">
-                  <span className="mb-1 block font-medium text-ink">Trade Smarter. Think Ahead.</span>
+                  <span className="mb-1 block font-medium text-ink">
+                    Trade Smarter. Think Ahead.
+                  </span>
                   {` VANTEX AI is an AI-assisted market analysis and strategy tool for fast-moving financial markets. It monitors available live quotes and price movements to surface potential opportunities, while trade outcomes are simulated with a ${SIMULATED_WIN_PERCENT} win probability. Grok analysis is available on demand and does not trigger trades.`}
                 </p>
               </div>
               <div
-                className={`flex min-h-10 items-center gap-2 rounded-full border px-3 text-sm ${running ? "border-up/40 bg-up/10 text-up" : "border-line bg-raised text-mute"}`}
+                className={`relative flex min-h-10 items-center gap-2 rounded-full border px-3 text-sm ${running ? "border-up/40 bg-up/10 text-up" : "border-line bg-raised text-mute"}`}
               >
-                <span className={`size-2 rounded-full ${running ? "bg-up" : "bg-mute"}`} />
+                <span
+                  className={`size-2 rounded-full ${running ? "animate-pulse bg-up" : "bg-mute"}`}
+                />
                 {running ? "Running cycles" : "Stopped"}
               </div>
             </div>
 
-            <div className="mt-5 flex flex-col gap-3 rounded-xl border border-line bg-desk p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="relative mt-5 flex flex-col gap-3 rounded-xl border border-line bg-desk/80 p-4 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex min-w-0 items-start gap-3">
                 <ShieldCheck className="mt-0.5 size-5 shrink-0 text-accent" aria-hidden="true" />
                 <div className="min-w-0">
-                  <p className="font-medium">Bot status</p>
+                  <p className="font-medium">Strategy status</p>
                   <p className="mt-1 text-sm leading-5 text-mute">{status}</p>
                 </div>
               </div>
@@ -311,71 +368,12 @@ export function VantexBot() {
                 {bot.stopAfterClose ? "Stopping..." : running ? "Stop bot" : "Start bot"}
               </button>
             </div>
-            <p className="mt-2 text-xs leading-5 text-mute">
+            <p className="relative mt-3 text-xs leading-5 text-mute">
               The bot keeps up to {targetPositionCount} positions open at once and runs until you
               stop it, staging new entries about 2 seconds apart. Keep at least one app active. If
               all three apps close or suspend, it pauses and resumes when one is active again.
             </p>
           </section>
-
-          <section
-            aria-labelledby="vantex-description"
-            className="rounded-2xl border border-line bg-panel p-5 md:p-7"
-          >
-            <div className="grid gap-6 lg:grid-cols-[minmax(0,1.7fr)_minmax(15rem,0.8fr)]">
-              <div>
-                <h2 id="vantex-description" className="text-lg font-semibold">
-                  Key Features
-                </h2>
-                <ul className="mt-4 grid gap-4 sm:grid-cols-2">
-                  <li className="text-sm leading-6 text-mute">
-                    <span className="font-medium text-ink">AI Market Analysis:</span> Request an
-                    on-demand Grok assessment of the current bid, ask, and daily direction. It does
-                    not control entries.
-                  </li>
-                  <li className="text-sm leading-6 text-mute">
-                    <span className="font-medium text-ink">Smart Signal Detection:</span> Uses live
-                    short-term price movement to identify potential BUY and SELL opportunities
-                    across supported instruments.
-                  </li>
-                  <li className="text-sm leading-6 text-mute">
-                    <span className="font-medium text-ink">Scalping Strategy:</span> Runs
-                    short-duration in-app cycles with simulated outcomes using a{" "}
-                    {`${SIMULATED_WIN_PERCENT} win probability.`}
-                  </li>
-                  <li className="text-sm leading-6 text-mute">
-                    <span className="font-medium text-ink">Multi-Market Support:</span> Includes
-                    Forex, Gold (XAUUSD), US30, NAS100, and other listed instruments.
-                  </li>
-                  <li className="text-sm leading-6 text-mute">
-                    <span className="font-medium text-ink">Live Monitoring:</span> Shows available
-                    market quotes, positions, and bot activity.
-                  </li>
-                  <li className="text-sm leading-6 text-mute">
-                    <span className="font-medium text-ink">Automated Strategy:</span> Runs Vantex
-                    cycles when started. It does not connect to a broker or submit external orders.
-                  </li>
-                  <li className="text-sm leading-6 text-mute">
-                    <span className="font-medium text-ink">Risk Controls:</span> Displays simulated
-                    win/loss bounds and lets you configure lot size.
-                  </li>
-                  <li className="text-sm leading-6 text-mute">
-                    <span className="font-medium text-ink">Activity Updates:</span> View detected
-                    signals, positions, and account activity in the dashboard.
-                  </li>
-                </ul>
-              </div>
-              <div className="rounded-xl border border-line bg-desk p-4">
-                <h3 className="font-semibold">Our Mission</h3>
-                <p className="mt-2 text-sm leading-6 text-mute">
-                  To combine artificial intelligence and advanced trading technology to make
-                  market analysis more intelligent, efficient, and accessible.
-                </p>
-              </div>
-            </div>
-          </section>
-
-          <CompanionPairingPanel />
 
           <section
             aria-label="Shared account summary"
@@ -392,7 +390,7 @@ export function VantexBot() {
           </section>
 
           <div className="grid gap-4 lg:grid-cols-[1.1fr_0.9fr]">
-            <section className="rounded-2xl border border-line bg-panel p-5">
+            <section id="strategy" className="rounded-2xl border border-line bg-panel p-5">
               <div className="flex items-center gap-2">
                 <Gauge className="size-5 text-accent" aria-hidden="true" />
                 <h2 className="text-lg font-semibold">Strategy monitor</h2>
@@ -478,6 +476,13 @@ export function VantexBot() {
                 </div>
               </div>
 
+              <QuoteTrail
+                digits={selectedSpec?.digits ?? 5}
+                live={liveQuoteAvailable}
+                symbol={symbol}
+                values={quoteTrail.symbol === symbol ? quoteTrail.values : []}
+              />
+
               <div
                 className={`mt-3 rounded-lg border px-3 py-2 text-xs ${liveQuoteAvailable ? "border-up/30 bg-up/5 text-up" : "border-line bg-raised text-mute"}`}
                 role="status"
@@ -517,7 +522,9 @@ export function VantexBot() {
                     >
                       {aiAnalysis.direction.toUpperCase()}
                     </span>
-                    <p className="text-sm leading-5">{cleanLegacyDisplayCopy(aiAnalysis.summary)}</p>
+                    <p className="text-sm leading-5">
+                      {cleanLegacyDisplayCopy(aiAnalysis.summary)}
+                    </p>
                     <p className="col-start-2 text-xs capitalize text-mute">
                       {aiAnalysis.confidence} confidence
                     </p>
@@ -542,6 +549,27 @@ export function VantexBot() {
                   value={runStats.winRate}
                 />
               </div>
+              <div className="mt-3 rounded-xl border border-line bg-desk/70 p-4">
+                <div className="flex items-center justify-between gap-3 text-sm">
+                  <span className="font-medium">Position capacity</span>
+                  <span className="font-mono tabular-nums text-mute">
+                    {botPositions.length} / {targetPositionCount}
+                  </span>
+                </div>
+                <div
+                  aria-label="Vantex position capacity"
+                  aria-valuemax={targetPositionCount}
+                  aria-valuemin={0}
+                  aria-valuenow={Math.min(botPositions.length, targetPositionCount)}
+                  className="mt-3 h-2 overflow-hidden rounded-full bg-raised"
+                  role="progressbar"
+                >
+                  <div
+                    className="h-full rounded-full bg-accent transition-[width]"
+                    style={{ width: `${positionCapacityPercent}%` }}
+                  />
+                </div>
+              </div>
               <p className="mt-2 text-xs leading-5 text-mute">
                 Outcomes are generated with a 75% win probability; the measured rate varies by
                 sample and does not represent live-market performance or profitability.
@@ -565,14 +593,14 @@ export function VantexBot() {
                 </ul>
               </div>
               <p className="mt-3 text-xs leading-5 text-mute">
-                Live quotes are required for entries; non-live market quotes are ignored.
-                Automatic entries follow short-term quote movement, while the optional Grok
-                snapshot provides a separate on-demand assessment. Trade outcomes are simulated;
-                no broker orders are placed.
+                Live quotes are required for entries; non-live market quotes are ignored. Automatic
+                entries follow short-term quote movement, while the optional Grok snapshot provides
+                a separate on-demand assessment. Trade outcomes are simulated; no broker orders are
+                placed.
               </p>
             </section>
 
-            <section className="rounded-2xl border border-line bg-panel p-5">
+            <section id="positions" className="rounded-2xl border border-line bg-panel p-5">
               <div className="flex items-center justify-between gap-3">
                 <h2 className="text-lg font-semibold">Shared open positions</h2>
                 <span className="rounded-full bg-raised px-2.5 py-1 text-xs text-mute">
@@ -623,7 +651,7 @@ export function VantexBot() {
             </section>
           </div>
 
-          <section className="rounded-2xl border border-line bg-panel p-5">
+          <section id="activity" className="rounded-2xl border border-line bg-panel p-5">
             <div className="flex items-center gap-2">
               <Activity className="size-5 text-accent" aria-hidden="true" />
               <h2 className="text-lg font-semibold">Recent activity</h2>
@@ -653,10 +681,72 @@ export function VantexBot() {
             </ol>
           </section>
 
+          <CompanionPairingPanel />
+
+          <details className="group rounded-2xl border border-line bg-panel">
+            <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 px-5 py-4 font-semibold marker:hidden">
+              <span>VANTEX capabilities and mission</span>
+              <ChevronDown
+                className="size-4 shrink-0 text-mute transition-transform group-open:rotate-180"
+                aria-hidden="true"
+              />
+            </summary>
+            <div className="border-t border-line p-5 md:p-7">
+              <div className="grid gap-6 lg:grid-cols-[minmax(0,1.7fr)_minmax(15rem,0.8fr)]">
+                <div>
+                  <h2 className="text-lg font-semibold">Key Features</h2>
+                  <ul className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                    <li className="rounded-xl border border-line bg-desk/70 p-4 text-sm leading-6 text-mute">
+                      <span className="font-medium text-ink">AI Market Analysis:</span> Request an
+                      on-demand Grok assessment of the current bid, ask, and daily direction. It
+                      does not control entries.
+                    </li>
+                    <li className="rounded-xl border border-line bg-desk/70 p-4 text-sm leading-6 text-mute">
+                      <span className="font-medium text-ink">Smart Signal Detection:</span> Uses
+                      live short-term price movement to identify potential BUY and SELL
+                      opportunities across supported instruments.
+                    </li>
+                    <li className="rounded-xl border border-line bg-desk/70 p-4 text-sm leading-6 text-mute">
+                      <span className="font-medium text-ink">Scalping Strategy:</span> Runs
+                      short-duration in-app cycles with simulated outcomes using a{" "}
+                      {`${SIMULATED_WIN_PERCENT} win probability.`}
+                    </li>
+                    <li className="rounded-xl border border-line bg-desk/70 p-4 text-sm leading-6 text-mute">
+                      <span className="font-medium text-ink">Multi-Market Support:</span> Includes
+                      Forex, Gold (XAUUSD), US30, NAS100, and other listed instruments.
+                    </li>
+                    <li className="rounded-xl border border-line bg-desk/70 p-4 text-sm leading-6 text-mute">
+                      <span className="font-medium text-ink">Live Monitoring:</span> Shows available
+                      market quotes, positions, and bot activity.
+                    </li>
+                    <li className="rounded-xl border border-line bg-desk/70 p-4 text-sm leading-6 text-mute">
+                      <span className="font-medium text-ink">Automated Strategy:</span> Runs Vantex
+                      cycles when started. It does not connect to a broker or submit external
+                      orders.
+                    </li>
+                    <li className="rounded-xl border border-line bg-desk/70 p-4 text-sm leading-6 text-mute">
+                      <span className="font-medium text-ink">Risk Controls:</span> Displays
+                      simulated win/loss bounds and lets you configure lot size.
+                    </li>
+                    <li className="rounded-xl border border-line bg-desk/70 p-4 text-sm leading-6 text-mute">
+                      <span className="font-medium text-ink">Activity Updates:</span> View detected
+                      signals, positions, and account activity in the dashboard.
+                    </li>
+                  </ul>
+                </div>
+                <div className="rounded-xl border border-line bg-desk p-4">
+                  <h3 className="font-semibold">Our Mission</h3>
+                  <p className="mt-2 text-sm leading-6 text-mute">
+                    To combine artificial intelligence and advanced trading technology to make
+                    market analysis more intelligent, efficient, and accessible.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </details>
+
           <footer className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-panel px-4 py-3 text-xs leading-5 text-mute">
-            <span>
-              No FBS login, broker connection, or real-money orders.
-            </span>
+            <span>No FBS login, broker connection, or real-money orders.</span>
             <span className="inline-flex items-center gap-1">
               Connected apps
               <ExternalLink className="size-3" aria-hidden="true" />
@@ -688,5 +778,122 @@ function RunStat({ label, value }: { label: string; value: string }) {
       <p className="truncate text-xs text-mute">{label}</p>
       <p className="mt-1 truncate font-mono text-sm font-medium tabular-nums">{value}</p>
     </div>
+  );
+}
+
+function QuoteTrail({
+  digits,
+  live,
+  symbol,
+  values,
+}: {
+  digits: number;
+  live: boolean;
+  symbol: string;
+  values: number[];
+}) {
+  const usableValues = values.filter((value) => Number.isFinite(value) && value > 0);
+  const first = usableValues[0];
+  const last = usableValues[usableValues.length - 1];
+  const hasTrail = first !== undefined && last !== undefined;
+  const trendingUp = first !== undefined && last !== undefined && last >= first;
+  const width = 320;
+  const height = 96;
+  const inset = 8;
+  const min = usableValues.length ? Math.min(...usableValues) : 0;
+  const max = usableValues.length ? Math.max(...usableValues) : 0;
+  const range = max - min || Math.max(Math.abs(max) * 0.0001, Number.EPSILON);
+  const coordinates = usableValues.map((value, index) => ({
+    x: inset + (index / Math.max(usableValues.length - 1, 1)) * (width - inset * 2),
+    y: height - inset - ((value - min) / range) * (height - inset * 2),
+  }));
+  const linePath = coordinates
+    .map(({ x, y }, index) => `${index === 0 ? "M" : "L"}${x.toFixed(1)} ${y.toFixed(1)}`)
+    .join(" ");
+  const lastPoint = coordinates[coordinates.length - 1];
+  const areaPath = lastPoint
+    ? `${linePath} L${lastPoint.x.toFixed(1)} ${height - inset} L${inset} ${height - inset} Z`
+    : "";
+  const trendColor = trendingUp ? "var(--color-up)" : "var(--color-down)";
+
+  return (
+    <section
+      aria-label={`${symbol} recent observed quote movement`}
+      className="mt-4 rounded-xl border border-line bg-desk/70 p-4"
+    >
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-accent/15 text-accent">
+            <BarChart3 className="size-4" aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <h3 className="truncate text-sm font-medium">Live price movement</h3>
+            <p className="mt-0.5 truncate text-xs text-mute">{symbol} · recent quote trail</p>
+          </div>
+        </div>
+        <span
+          className={`inline-flex shrink-0 items-center gap-1.5 text-xs ${live ? "text-up" : "text-mute"}`}
+          role="status"
+        >
+          <Radio className={`size-3.5 ${live ? "animate-pulse" : ""}`} aria-hidden="true" />
+          {live ? "Live feed" : usableValues.length ? "Last observed" : "Waiting"}
+        </span>
+      </div>
+
+      {hasTrail && usableValues.length > 1 ? (
+        <svg
+          aria-label={`${symbol} observed live prices from ${formatPrice(first, digits)} to ${formatPrice(last, digits)}`}
+          className="mt-4 h-24 w-full overflow-visible"
+          preserveAspectRatio="none"
+          role="img"
+          viewBox={`0 0 ${width} ${height}`}
+        >
+          {[0.25, 0.5, 0.75].map((fraction) => (
+            <line
+              key={fraction}
+              x1={inset}
+              x2={width - inset}
+              y1={inset + fraction * (height - inset * 2)}
+              y2={inset + fraction * (height - inset * 2)}
+              stroke="var(--color-line)"
+              strokeDasharray="3 5"
+              strokeWidth="1"
+            />
+          ))}
+          <path d={areaPath} fill={trendColor} opacity="0.08" />
+          <path
+            d={linePath}
+            fill="none"
+            stroke={trendColor}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth="2.5"
+          />
+          {lastPoint ? <circle cx={lastPoint.x} cy={lastPoint.y} r="4" fill={trendColor} /> : null}
+        </svg>
+      ) : (
+        <div className="mt-4 flex min-h-24 items-center justify-center rounded-lg border border-dashed border-line px-4 text-center text-xs text-mute">
+          {live
+            ? "Collecting live quotes to build the price trail…"
+            : "The chart appears when fresh live quotes are available."}
+        </div>
+      )}
+
+      {hasTrail ? (
+        <div className="mt-3 flex items-center justify-between gap-3 text-xs">
+          <span className="font-mono tabular-nums text-mute">{formatPrice(first, digits)}</span>
+          <span
+            className={`inline-flex items-center gap-1 font-medium ${trendingUp ? "text-up" : "text-down"}`}
+          >
+            {trendingUp ? (
+              <ArrowUpRight className="size-3.5" aria-hidden="true" />
+            ) : (
+              <ArrowDownRight className="size-3.5" aria-hidden="true" />
+            )}
+            {formatPrice(last, digits)}
+          </span>
+        </div>
+      ) : null}
+    </section>
   );
 }

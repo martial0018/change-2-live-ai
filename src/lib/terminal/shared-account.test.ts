@@ -11,7 +11,12 @@ import {
   sharedPaperAccountSchema,
   type SharedPaperAccount,
 } from "./shared-account.ts";
-import { preparePaperFundsTransaction, summarizePaperFundsTransactions } from "./paper-funds.ts";
+import {
+  getPaperWithdrawalStatus,
+  PAPER_WITHDRAWAL_PROCESSING_MS,
+  preparePaperFundsTransaction,
+  summarizePaperFundsTransactions,
+} from "./paper-funds.ts";
 
 test("cleans legacy labels from account status and activity copy", () => {
   assert.equal(
@@ -177,12 +182,29 @@ test("paper deposits and withdrawals update the shared balance and ledger", () =
     125.25,
     {},
     200,
+    "USDT (TRC20)",
   );
   assert.deepEqual(withdrawal, {
     ok: true,
     balance: 874.75,
-    transaction: { id: "200-1", createdAt: 200, direction: "withdrawal", amount: 125.25 },
+    transaction: {
+      id: "200-1",
+      createdAt: 200,
+      direction: "withdrawal",
+      amount: 125.25,
+      detail: "USDT (TRC20)",
+    },
   });
+  assert.ok(deposit.ok);
+  assert.ok(withdrawal.ok);
+  assert.equal(
+    sharedPaperAccountSchema.safeParse({
+      ...account,
+      balance: withdrawal.balance,
+      paperFundsTransactions: [deposit.transaction, withdrawal.transaction],
+    }).success,
+    true,
+  );
   assert.deepEqual(
     summarizePaperFundsTransactions([deposit.transaction, withdrawal.transaction], 0),
     { deposit: 250.5, withdrawal: 125.25 },
@@ -190,6 +212,19 @@ test("paper deposits and withdrawals update the shared balance and ledger", () =
   assert.deepEqual(
     summarizePaperFundsTransactions([deposit.transaction, withdrawal.transaction], 150),
     { deposit: 0, withdrawal: 125.25 },
+  );
+});
+
+test("paper withdrawals finish processing after ten minutes", () => {
+  const createdAt = 1_000;
+  assert.equal(getPaperWithdrawalStatus(createdAt, createdAt), "processing");
+  assert.equal(
+    getPaperWithdrawalStatus(createdAt, createdAt + PAPER_WITHDRAWAL_PROCESSING_MS - 1),
+    "processing",
+  );
+  assert.equal(
+    getPaperWithdrawalStatus(createdAt, createdAt + PAPER_WITHDRAWAL_PROCESSING_MS),
+    "successful",
   );
 });
 

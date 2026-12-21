@@ -3,6 +3,8 @@ import { accountMetrics } from "./trading.ts";
 import { MAX_PAPER_ACCOUNT_BALANCE } from "./shared-account.ts";
 import type { PaperFundsDirection, PaperFundsTransaction, Position, Quote } from "./types.ts";
 
+export const PAPER_WITHDRAWAL_PROCESSING_MS = 10 * 60 * 1000;
+
 type PaperFundsAccount = {
   balance: number;
   leverage: number;
@@ -12,6 +14,13 @@ type PaperFundsAccount = {
 
 export type PaperFundsResult =
   { ok: true; balance: number; transaction: PaperFundsTransaction } | { ok: false; error: string };
+
+export function getPaperWithdrawalStatus(
+  createdAt: number,
+  now = Date.now(),
+): "processing" | "successful" {
+  return now - createdAt >= PAPER_WITHDRAWAL_PROCESSING_MS ? "successful" : "processing";
+}
 
 export function summarizePaperFundsTransactions(
   transactions: readonly PaperFundsTransaction[],
@@ -33,6 +42,7 @@ export function preparePaperFundsTransaction(
   amount: number,
   quotes: Record<string, Quote>,
   createdAt = Date.now(),
+  detail?: string,
 ): PaperFundsResult {
   const cents = Math.round(amount * 100);
   if (!Number.isFinite(amount) || cents <= 0 || Math.abs(amount * 100 - cents) > 1e-7) {
@@ -68,6 +78,7 @@ export function preparePaperFundsTransaction(
       createdAt,
       direction,
       amount: amountInDollars,
+      ...(detail ? { detail } : {}),
     },
   };
 }

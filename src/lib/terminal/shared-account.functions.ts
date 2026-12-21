@@ -33,12 +33,23 @@ async function readStoredAccount(userId: string): Promise<{
   account: SharedPaperAccount;
 } | null> {
   const sql = await getSql();
+  await ensureSharedAccountUser(sql, userId);
   const rows = await sql.query<StoredAccountRow>(
     "select revision, state from shared_paper_accounts where user_id = $1",
     [userId],
   );
   const row = rows[0];
   return row ? { revision: row.revision, account: parseStoredAccount(row.state) } : null;
+}
+
+async function ensureSharedAccountUser(sql: Awaited<ReturnType<typeof getSql>>, userId: string) {
+  if (userId !== "dev-user") return;
+  await sql.query(
+    `insert into "user" ("id", "name", "email", "emailVerified", "createdAt", "updatedAt")
+     values ($1, 'Shared Account', $2, true, now(), now())
+     on conflict ("id") do nothing`,
+    [userId, `${userId}@local.invalid`],
+  );
 }
 
 async function updateVantexBot(
@@ -193,6 +204,7 @@ async function saveAccountForUser(
   account: SharedPaperAccount,
 ) {
   const sql = await getSql();
+  await ensureSharedAccountUser(sql, userId);
   const saved = await persistSharedPaperAccount(sql, userId, expectedRevision, account);
   if (saved) return { status: "saved" as const, revision: saved.revision };
 

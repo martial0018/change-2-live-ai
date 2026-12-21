@@ -144,58 +144,81 @@ test("bot keeps cycling with its configured concurrent-position limit", () => {
   assert.equal(state.vantexBot.running, true);
 });
 
-test("bot stages positions and can open both buy and sell directions", () => {
-  let state = startVantexBot(account, "EURUSD", 0.01, 2, 0);
-  const opened = advanceVantexBotTick(
-    state,
-    snapshot(VANTEX_TICK_MS, 1.08, -0.2),
-    VANTEX_TICK_MS,
-  );
-  assert.ok(opened);
-  state = opened;
-  assert.equal(state.positions.length, 1);
-  assert.equal(state.positions[0].side, "sell");
+test("bot keeps all open positions on the same side as the active cycle", () => {
+  for (const side of ["buy", "sell"] as const) {
+    const initialMid = 1.08;
+    const started = startVantexBot(account, "EURUSD", 0.01, 2, 0);
+    const first = advanceVantexBotTick(
+      started,
+      snapshot(VANTEX_TICK_MS, initialMid, side === "buy" ? 0.2 : -0.2),
+      VANTEX_TICK_MS,
+    );
+    assert.ok(first);
+    assert.equal(first.positions[0].side, side);
 
-  const tooSoonAt = VANTEX_TICK_MS + VANTEX_ENTRY_INTERVAL_MS - 500;
-  const tooSoon = advanceVantexBotTick(
-    state,
-    snapshot(tooSoonAt, 1.0799, -0.2),
-    tooSoonAt,
-  );
-  assert.ok(tooSoon);
-  assert.equal(tooSoon.positions.length, 1);
+    const oppositeMid = side === "buy" ? 1.0799 : 1.0801;
+    const oppositeSignalAt = VANTEX_TICK_MS + VANTEX_ENTRY_INTERVAL_MS;
+    const blocked = advanceVantexBotTick(
+      first,
+      snapshot(oppositeSignalAt, oppositeMid),
+      oppositeSignalAt,
+    );
+    assert.ok(blocked);
+    assert.equal(blocked.positions.length, 1);
+    assert.match(blocked.vantexBot.status, new RegExp(`Waiting for a ${side.toUpperCase()} signal`));
 
-  const secondEntryAt = VANTEX_TICK_MS + VANTEX_ENTRY_INTERVAL_MS;
-  const layered = advanceVantexBotTick(
-    tooSoon,
-    snapshot(secondEntryAt, 1.08, -0.2),
-    secondEntryAt,
-  );
-  assert.ok(layered);
-  state = layered;
-  assert.equal(state.positions.length, 2);
-  assert.deepEqual(state.positions.map((position) => position.side), ["sell", "buy"]);
-  assert.equal(
-    state.positions[1].openTime - state.positions[0].openTime,
-    VANTEX_ENTRY_INTERVAL_MS,
-  );
-  assert.equal(state.vantexBot.activePositions.length, 2);
-  assert.equal(state.vantexBot.positionLimit, 2);
-
-  for (let now = 3_000; now <= 11_000 && state.vantexBot.closes < 2; now += VANTEX_TICK_MS) {
-    const next = advanceVantexBotTick(state, snapshot(now), now);
-    assert.ok(next);
-    state = next;
+    const sameSideMid = side === "buy" ? 1.0801 : 1.0799;
+    const sameSideSignalAt = oppositeSignalAt + VANTEX_ENTRY_INTERVAL_MS;
+    const layered = advanceVantexBotTick(
+      blocked,
+      snapshot(sameSideSignalAt, sameSideMid),
+      sameSideSignalAt,
+    );
+    assert.ok(layered);
+    assert.deepEqual(layered.positions.map((position) => position.side), [side, side]);
+    assert.equal(layered.vantexBot.activePositions.length, 2);
+    assert.equal(layered.vantexBot.positionLimit, 2);
   }
+});
 
-  assert.equal(state.vantexBot.closes, 2);
-  assert.equal(state.vantexBot.running, true);
-  assert.equal(state.positions.length, 1);
-  assert.equal(state.history.filter((deal) => deal.comment === "Vantex AI bot").length, 2);
+test("all open positions receive independent moving simulated marks", () => {
+  let draws = [0.1, 0.35, 0.65, 0.9];
+  const varyingRandom = () => draws.shift() ?? 0.5;
+  let state = startVantexBot(account, "EURUSD", 0.01, 2, 0);
 
-  const refilled = advanceVantexBotTick(state, snapshot(12_000), 12_000);
-  assert.ok(refilled);
-  assert.equal(refilled.positions.length, 2);
+  const first = advanceVantexBotTickImpl(
+    state,
+    snapshot(VANTEX_TICK_MS),
+    VANTEX_TICK_MS,
+    varyingRandom,
+  );
+  assert.ok(first);
+
+  const second = advanceVantexBotTickImpl(
+    first,
+    snapshot(VANTEX_TICK_MS + VANTEX_ENTRY_INTERVAL_MS),
+    VANTEX_TICK_MS + VANTEX_ENTRY_INTERVAL_MS,
+    varyingRandom,
+  );
+  assert.ok(second);
+  assert.equal(second.positions.length, 2);
+
+  const firstStartedPips = second.positions.map((position) => position.simulatedPips);
+  const laterDraws = [0.15, 0.25, 0.75, 0.85];
+  const laterRandom = () => laterDraws.shift() ?? 0.5;
+  const moved = advanceVantexBotTickImpl(
+    second,
+    snapshot(VANTEX_TICK_MS + VANTEX_ENTRY_INTERVAL_MS + VANTEX_TICK_MS),
+    VANTEX_TICK_MS + VANTEX_ENTRY_INTERVAL_MS + VANTEX_TICK_MS,
+    laterRandom,
+  );
+  assert.ok(moved);
+  assert.equal(moved.positions.length, 2);
+
+  const laterPips = moved.positions.map((position) => position.simulatedPips);
+  assert.ok(laterPips[0] !== firstStartedPips[0]);
+  assert.ok(laterPips[1] !== firstStartedPips[1]);
+  assert.ok(laterPips[0] !== laterPips[1]);
 });
 
 test("entry spacing remains enforced after an active position closes early", () => {

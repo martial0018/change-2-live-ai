@@ -204,6 +204,7 @@ const fundsTransactionSchema = z
     createdAt: z.number().int().nonnegative(),
     direction: z.enum(["deposit", "withdrawal"]),
     amount: z.number().finite().positive(),
+    detail: z.string().trim().min(1).max(80).optional(),
   })
   .strict();
 

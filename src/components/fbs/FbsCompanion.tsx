@@ -13,11 +13,11 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Clock,
   FileText,
   Headset,
   Info,
   Plus,
-  QrCode,
   Search,
   Server,
   Settings,
@@ -28,6 +28,7 @@ import {
   UserRound,
   X,
 } from "lucide-react";
+import { QRCodeSVG } from "qrcode.react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Dialogs } from "@/components/terminal/Dialogs";
 import { MarketRuntime } from "@/components/terminal/MarketRuntime";
@@ -35,6 +36,10 @@ import { PositionsPage } from "@/components/terminal/PositionsPage";
 import { market, hasUsableQuote } from "@/lib/terminal/engine";
 import { formatMoney } from "@/lib/terminal/math";
 import { cleanLegacyDisplayCopy } from "@/lib/terminal/display-copy";
+import {
+  getPaperWithdrawalStatus,
+  PAPER_WITHDRAWAL_PROCESSING_MS,
+} from "@/lib/terminal/paper-funds";
 import { getSymbol, SYMBOLS, type Category } from "@/lib/terminal/symbols";
 import { useMarketRev, useTerminal } from "@/lib/terminal/store";
 import { accountMetrics } from "@/lib/terminal/trading";
@@ -51,6 +56,7 @@ type FundsActivity = {
   kind: "deposit" | "withdrawal" | "transfer";
   status?: "failed" | "complete";
   simulated?: boolean;
+  createdAt?: number;
 };
 
 const FUNDS_HISTORY: { date: string; entries: FundsActivity[] }[] = [
@@ -131,6 +137,8 @@ const DEPOSIT_METHODS: DepositMethod[] = [
   { title: "Litecoin", mark: "L", commission: "Network fee only", limit: "From 5 USD" },
   { title: "USDC (ERC20)", mark: "ERC20", commission: "Network fee only", limit: "From 5 USD" },
 ];
+
+const USDT_TRC20_DEPOSIT_ADDRESS = "TFWkhA7g4hgnpYR1qmqvEFAzYSYYY2zRmY";
 
 const WITHDRAWAL_METHODS: WithdrawalMethod[] = [
   {
@@ -567,6 +575,7 @@ export function FbsCompanion() {
                     setDepositPaymentDetailsOpen(false);
                     setSelectedDepositMethod(null);
                     setDepositMethodsOpen(false);
+                    setTab("funds");
                   }}
                 />
               ) : (
@@ -1228,9 +1237,6 @@ function DepositDetailScreen({
       >
         Get payment details
       </button>
-      <p className="border-t border-[#d4d4d4] pt-4 text-sm leading-5 text-[#666]">
-        Account preview only. No real deposits are processed.
-      </p>
     </section>
   );
 }
@@ -1278,21 +1284,29 @@ function DepositPaymentDetailsScreen({
           Copy the address of your {method.title} wallet in FBS
         </h3>
         <p className="mt-2 text-sm leading-[21px] text-[#444]">
-          This preview has no live deposit address. Do not transfer funds; a real address will
-          only be available when payment processing is configured.
+          Deposit USDT on the TRC20 network only. Verify the address and network before sending.
+          This preview does not process or confirm real deposits.
         </p>
       </div>
 
       <div className="flex min-h-14 items-center gap-3 rounded-2xl bg-[#f3f3f3] px-4 py-3">
-        <span className="min-w-0 flex-1 truncate text-sm text-[#555]">
-          No live deposit address available
+        <span
+          title={USDT_TRC20_DEPOSIT_ADDRESS}
+          className="min-w-0 flex-1 truncate font-mono text-sm text-[#555]"
+        >
+          {USDT_TRC20_DEPOSIT_ADDRESS}
         </span>
         <button
           type="button"
           className="min-w-20 rounded-full bg-[#dce9fb] px-4 py-2 text-sm font-medium text-[#233650]"
-          onClick={() =>
-            setNotice("There is no live deposit address to copy in this preview.")
-          }
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(USDT_TRC20_DEPOSIT_ADDRESS);
+              setNotice("Deposit address copied.");
+            } catch {
+              setNotice("Clipboard access is unavailable. Select and copy the address manually.");
+            }
+          }}
         >
           COPY
         </button>
@@ -1300,12 +1314,19 @@ function DepositPaymentDetailsScreen({
 
       <h3 className="pt-1 text-lg leading-6 text-[#222]">Or use QR code</h3>
       <div className="flex min-h-[192px] items-center justify-center rounded-2xl border-2 border-[#d4d4d4] bg-white p-5">
-        <div className="relative grid size-40 place-items-center">
-          <QrCode className="size-40 text-[#111]" strokeWidth={1.7} aria-hidden="true" />
-        </div>
+        <QRCodeSVG
+          value={USDT_TRC20_DEPOSIT_ADDRESS}
+          size={160}
+          level="M"
+          marginSize={4}
+          bgColor="#ffffff"
+          fgColor="#111111"
+          title="QR code for the displayed USDT TRC20 deposit address"
+        />
       </div>
       <p className="-mt-2 text-center text-xs text-[#666]">
-        No scannable deposit QR is available in this preview.
+        This QR code encodes the address above for USDT on TRC20 only. This preview does not process
+        or confirm real deposits.
       </p>
 
       <label className="grid gap-2 text-sm text-[#444]">
@@ -1330,7 +1351,7 @@ function DepositPaymentDetailsScreen({
         type="button"
         className="min-h-16 w-full rounded-2xl bg-[#258f4f] px-4 text-base font-medium text-white transition-colors hover:bg-[#207c45] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#258f4f]"
         onClick={() => {
-          const result = transactPaperFunds("deposit", Number(amount));
+          const result = transactPaperFunds("deposit", Number(amount), method.title);
           if (!result.ok) {
             setNotice(result.error);
             return;
@@ -1345,9 +1366,6 @@ function DepositPaymentDetailsScreen({
           {notice}
         </p>
       ) : null}
-      <p className="border-t border-[#d4d4d4] pt-4 text-sm leading-5 text-[#666]">
-        This updates the shared FBS/Meridian balance; no real funds are moved.
-      </p>
     </section>
   );
 }
@@ -1625,7 +1643,7 @@ function WithdrawalDetailScreen({
         type="button"
         className="min-h-16 w-full rounded-2xl bg-[#258f4f] px-4 text-base font-medium text-white transition-colors hover:bg-[#207c45] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#258f4f]"
         onClick={() => {
-          const result = transactPaperFunds("withdrawal", numericAmount);
+          const result = transactPaperFunds("withdrawal", numericAmount, method.title);
           if (!result.ok) {
             setNotice(result.error);
             return;
@@ -1877,9 +1895,44 @@ function FundsActivityRow({
   expanded: boolean;
   onToggle: () => void;
 }) {
+  const withdrawalDeadline =
+    entry.simulated && entry.kind === "withdrawal" && entry.createdAt !== undefined
+      ? entry.createdAt + PAPER_WITHDRAWAL_PROCESSING_MS
+      : null;
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (withdrawalDeadline === null) return;
+    const remaining = withdrawalDeadline - Date.now();
+    if (remaining <= 0) return;
+
+    const timeout = window.setTimeout(() => setNow(Date.now()), remaining + 25);
+    return () => window.clearTimeout(timeout);
+  }, [withdrawalDeadline]);
+
+  const withdrawalStatus =
+    entry.simulated && entry.kind === "withdrawal" && entry.createdAt !== undefined
+      ? getPaperWithdrawalStatus(entry.createdAt, now)
+      : null;
+  const isProcessing =
+    withdrawalStatus === "processing" ||
+    (entry.simulated === true && entry.kind === "deposit");
+  const statusLabel =
+    entry.status === "failed"
+      ? "Failed"
+      : isProcessing
+        ? "Processing"
+        : "Successful";
   const Icon =
     entry.kind === "deposit" ? Plus : entry.kind === "withdrawal" ? ArrowUp : ArrowLeftRight;
-  const StatusIcon = entry.status === "failed" ? X : Check;
+  const StatusIcon =
+    entry.status === "failed" ? X : isProcessing ? Clock : Check;
+  const statusColor =
+    entry.status === "failed"
+      ? "bg-fbs-funds-error"
+      : isProcessing
+        ? "bg-fbs-funds-muted"
+        : "bg-fbs-funds-success";
 
   return (
     <li className="border-b border-line/60">
@@ -1894,12 +1947,8 @@ function FundsActivityRow({
           <Icon className="size-5" />
           {entry.status ? (
             <span
-              aria-label={
-                entry.simulated ? "Recorded" : entry.status === "failed" ? "Failed" : "Successful"
-              }
-              className={`absolute -bottom-1 -right-1 flex size-[18px] items-center justify-center rounded-full ${
-                entry.status === "failed" ? "bg-fbs-funds-error" : "bg-fbs-funds-success"
-              }`}
+              aria-label={statusLabel}
+              className={`absolute -bottom-1 -right-1 flex size-[18px] items-center justify-center rounded-full ${statusColor}`}
             >
               <StatusIcon className="size-3" strokeWidth={3} />
             </span>
@@ -1920,10 +1969,7 @@ function FundsActivityRow({
       {expanded ? (
         <div className="ml-12 grid gap-1 pb-3 text-sm text-fbs-funds-muted">
           <p>{date}</p>
-          <p>
-            Status:{" "}
-            {entry.simulated ? "Recorded" : entry.status === "failed" ? "Failed" : "Successful"}
-          </p>
+          <p>Status: {statusLabel}</p>
           <p>{cleanLegacyDisplayCopy(entry.detail ?? "Account activity")}</p>
         </div>
       ) : null}
@@ -1943,7 +1989,8 @@ function groupPaperFundsTransactions(transactions: PaperFundsTransaction[]) {
     entries.push({
       id: transaction.id,
       title: transaction.direction === "deposit" ? "Deposit" : "Withdrawal",
-      detail: "Account activity",
+      detail: transaction.detail ?? "Account activity",
+      createdAt: transaction.createdAt,
       amount: formatCurrency(
         transaction.direction === "deposit" ? transaction.amount : -transaction.amount,
       ),

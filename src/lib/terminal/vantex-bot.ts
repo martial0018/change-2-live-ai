@@ -2,6 +2,7 @@ import { formatMoney, formatPrice, normalizeVolume, roundPx } from "./math.ts";
 import {
   interpolatePips,
   randomClosePips,
+  randomWalkPips,
   simulatedPriceFromPips,
 } from "./simulated-execution.ts";
 import { getSymbol, pipSizeOf } from "./symbols.ts";
@@ -229,10 +230,25 @@ export function advanceVantexBotTick(
       1,
       Math.max(0, (now - startedAt) / VANTEX_CLOSE_DURATION_MS),
     );
-    const currentPips =
-      bot.stopAfterClose && typeof position.simulatedPips === "number"
-        ? position.simulatedPips
-        : interpolatePips(targetPips, progress);
+    let currentPips: number;
+    if (bot.stopAfterClose && typeof position.simulatedPips === "number") {
+      currentPips = position.simulatedPips;
+    } else if (progress >= 1) {
+      currentPips = targetPips;
+    } else {
+      const storedPips =
+        typeof position.simulatedPips === "number" ? position.simulatedPips : 0;
+      const walkedPips = randomWalkPips(
+        position,
+        spec,
+        storedPips,
+        elapsedSinceTick,
+        random,
+      );
+      const guidedPips = interpolatePips(targetPips, progress);
+      currentPips =
+        Math.round((walkedPips + (guidedPips - walkedPips) * 0.12) * 10) / 10;
+    }
     const closePrice = simulatedPriceFromPips(position, spec, currentPips);
     updatedTracks.push({ ticket: position.ticket, startedAt, targetPips });
 
@@ -324,6 +340,17 @@ export function advanceVantexBotTick(
     return {
       ...nextAccount,
       vantexBot: { ...bot, status: "Waiting for a short-term live price move." },
+    };
+  }
+
+  const openSide = activePositions[0]?.side;
+  if (openSide && side !== openSide) {
+    return {
+      ...nextAccount,
+      vantexBot: {
+        ...bot,
+        status: `Waiting for a ${openSide.toUpperCase()} signal while Vantex positions remain open.`,
+      },
     };
   }
 

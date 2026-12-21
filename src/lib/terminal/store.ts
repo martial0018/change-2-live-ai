@@ -114,7 +114,11 @@ type TerminalState = {
   togglePanel: (key: "showWatch" | "showNav" | "showToolbox") => void;
   setOneClick: (oneClick: boolean) => void;
   setLeverage: (leverage: number) => void;
-  transactPaperFunds: (direction: PaperFundsDirection, amount: number) => ActionResult;
+  transactPaperFunds: (
+    direction: PaperFundsDirection,
+    amount: number,
+    detail?: string,
+  ) => ActionResult;
   setToolboxTab: (toolboxTab: ToolboxTab) => void;
   setMobilePane: (mobilePane: MobilePane) => void;
   setSymbolVolume: (symbol: string, volume: number) => void;
@@ -239,9 +243,16 @@ export const useTerminal = create<TerminalState>()(
           ].slice(0, 200),
         })),
       setLeverage: (leverage) => set({ leverage, toast: `Leverage set to 1:${leverage}` }),
-      transactPaperFunds: (direction, amount) => {
+      transactPaperFunds: (direction, amount, detail) => {
         const state = get();
-        const result = preparePaperFundsTransaction(state, direction, amount, market.quotes);
+        const result = preparePaperFundsTransaction(
+          state,
+          direction,
+          amount,
+          market.quotes,
+          Date.now(),
+          detail,
+        );
         if (!result.ok) return { ok: false, error: result.error };
 
         const amountInDollars = result.transaction.amount;

@@ -118,6 +118,7 @@ export type PaperFundsTransaction = {
   createdAt: number;
   direction: PaperFundsDirection;
   amount: number;
+  detail?: string;
 };
 
 export type PriceAlert = {

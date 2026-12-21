@@ -10,7 +10,6 @@ import {
   ChevronRight,
   ChevronUp,
   CircleHelp,
-  Clock,
   Crosshair,
   DollarSign,
   FilePlus,
@@ -19,7 +18,7 @@ import {
   LogOut,
   Mail,
   Menu,
-  MessageSquare,
+  MessagesSquare,
   Minus,
   MoreHorizontal,
   Newspaper,
@@ -31,6 +30,7 @@ import {
   ScanLine,
   Users,
   X,
+  History,
 } from "lucide-react";
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { ChartPane } from "@/components/terminal/ChartPane";
@@ -117,8 +117,8 @@ const NAV: {
   { id: "quotes", label: "Quotes", icon: ArrowUpDown },
   { id: "chart", label: "Charts", icon: PhoneChartIcon },
   { id: "trade", label: "Trade", icon: TradeTrendIcon },
-  { id: "history", label: "History", icon: Clock },
-  { id: "messages", label: "Messages", icon: MessageSquare },
+  { id: "history", label: "History", icon: History },
+  { id: "messages", label: "Messages", icon: MessagesSquare },
 ];
 
 const QUICK_PERIODS: Timeframe[] = ["M1", "M5", "M15", "M30", "H1", "H4", "D1"];
@@ -644,7 +644,7 @@ export function PhoneApp() {
               onClick={() => setMobilePane(item.id)}
             >
               <span className={`relative ${active ? "text-accent" : "text-[#595959]"}`}>
-                <Icon className="size-5" />
+                <Icon className={item.id === "messages" ? "size-6" : "size-5"} />
                 {item.id === "messages" && messages > 0 ? (
                   <span className="absolute -right-2 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-down px-1 text-tick text-on-down">
                     {badge}
@@ -1924,6 +1924,30 @@ function PhoneHistory({
   const rows = history
     .filter((deal) => deal.closeTime >= cutoff && (symbol == null || deal.symbol === symbol))
     .sort((a, b) => (sort === "profit" ? b.profit - a.profit : b.closeTime - a.closeTime));
+  const fundingRows = paperFundsTransactions
+    .filter((transaction) => transaction.createdAt >= cutoff)
+    .map((transaction) => ({
+      kind: "funding" as const,
+      createdAt: transaction.createdAt,
+      direction: transaction.direction,
+      amount: transaction.amount,
+      detail: transaction.detail,
+    }));
+  const dealRows = [
+    ...rows.map((deal) => ({ kind: "deal" as const, deal })),
+    ...fundingRows,
+  ].sort((a, b) => {
+    if (sort === "profit") {
+      const aValue =
+        a.kind === "deal" ? a.deal.profit : a.direction === "deposit" ? a.amount : -a.amount;
+      const bValue =
+        b.kind === "deal" ? b.deal.profit : b.direction === "deposit" ? b.amount : -b.amount;
+      return bValue - aValue;
+    }
+    const aTime = a.kind === "deal" ? a.deal.closeTime : a.createdAt;
+    const bTime = b.kind === "deal" ? b.deal.closeTime : b.createdAt;
+    return bTime - aTime;
+  });
   const profit = rows.reduce((sum, deal) => sum + deal.profit, 0);
   const summary = [
     ["Profit:", profit],
@@ -1967,7 +1991,7 @@ function PhoneHistory({
                 <span className="shrink-0 text-ink">{label}</span>
                 <span className="h-px min-w-4 flex-1 border-b border-dotted border-[#e1e1e1]" />
                 <span
-                  className={`shrink-0 tabular-nums ${["Profit:", "Balance:"].includes(label) && value > 0 ? "text-accent" : moneyTone(value)}`}
+                  className={`shrink-0 tabular-nums ${value > 0 ? "text-accent" : value < 0 ? "text-down" : "text-ink"}`}
                 >
                   {mt5Money(value)}
                 </span>
@@ -1975,7 +1999,37 @@ function PhoneHistory({
             ))}
           </div>
           <ul>
-            {rows.map((deal, index) => {
+            {dealRows.map((entry, index) => {
+              if (entry.kind === "funding") {
+                const isDeposit = entry.direction === "deposit";
+                const amount = isDeposit ? entry.amount : -entry.amount;
+                return (
+                  <li
+                    key={`funding-${entry.createdAt}-${index}`}
+                    className="border-b border-line px-3 py-[3px]"
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <p className="min-w-0 text-[14px] leading-[18px] text-ink">
+                        <span className="font-bold">{isDeposit ? "Deposit" : "Withdrawal"}</span>
+                      </p>
+                      <p className="shrink-0 text-xs leading-4 text-mute">
+                        {mt5Stamp(entry.createdAt)}
+                      </p>
+                    </div>
+                    <div className="mt-0.5 flex items-start justify-between gap-3">
+                      <p className="text-[13px] font-medium leading-[18px] text-mute">
+                        {entry.detail?.trim() || "Balance operation"}
+                      </p>
+                      <p
+                        className={`shrink-0 text-sm font-bold leading-5 tabular-nums ${amount < 0 ? "text-down" : amount > 0 ? "text-accent" : "text-ink"}`}
+                      >
+                        {mt5Money(amount)}
+                      </p>
+                    </div>
+                  </li>
+                );
+              }
+              const deal = entry.deal;
               const digits = getSymbol(deal.symbol)?.digits ?? 2;
               return (
                 <li
