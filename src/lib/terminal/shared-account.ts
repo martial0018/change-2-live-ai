@@ -122,6 +122,8 @@ export const vantexBotSchema = z.preprocess((value) => {
 
 export type VantexBotState = z.infer<typeof vantexBotSchema>;
 
+export const DEFAULT_LEVERAGE = 2000;
+export const MAX_LEVERAGE = 2000;
 export const MAX_PAPER_ACCOUNT_BALANCE = 1_000_000_000;
 
 export function createStoppedVantexBot(): VantexBotState {
@@ -222,7 +224,7 @@ const priceAlertSchema = z
 export const sharedPaperAccountSchema = z
   .object({
     balance: z.number().finite().min(-MAX_PAPER_ACCOUNT_BALANCE).max(MAX_PAPER_ACCOUNT_BALANCE),
-    leverage: z.number().int().min(1).max(1000),
+    leverage: z.number().int().min(1).max(MAX_LEVERAGE),
     paperFundsTransactions: z.array(fundsTransactionSchema).max(500),
     ticketSeq: z.number().int().positive(),
     positions: z.array(positionSchema).max(500),

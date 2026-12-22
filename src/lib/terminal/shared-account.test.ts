@@ -64,6 +64,17 @@ test("shared account schema accepts a valid paper-trading snapshot", () => {
   assert.deepEqual(sharedPaperAccountSchema.parse(validAccount), validAccount);
 });
 
+test("shared account supports leverage up to 1:2000", () => {
+  assert.equal(
+    sharedPaperAccountSchema.safeParse({ ...validAccount, leverage: 2000 }).success,
+    true,
+  );
+  assert.equal(
+    sharedPaperAccountSchema.safeParse({ ...validAccount, leverage: 2001 }).success,
+    false,
+  );
+});
+
 test("legacy shared accounts parse with a stopped Vantex bot", () => {
   const legacyAccount = Object.fromEntries(
     Object.entries(validAccount).filter(([key]) => key !== "vantexBot"),

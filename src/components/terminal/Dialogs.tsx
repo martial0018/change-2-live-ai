@@ -2,6 +2,7 @@ import { X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { hasUsableQuote, market } from "@/lib/terminal/engine";
 import { formatMoney, formatPrice, normalizeVolume } from "@/lib/terminal/math";
+import { MAX_LEVERAGE } from "@/lib/terminal/shared-account";
 import { getSymbol, pointOf, SYMBOLS } from "@/lib/terminal/symbols";
 import { useMarketRev, useTerminal } from "@/lib/terminal/store";
 import { accountMetrics, marginFor } from "@/lib/terminal/trading";
@@ -511,8 +512,8 @@ function OptionsDialog() {
     <Modal title="Options">
       <div className="grid gap-3">
         <p className="text-tick text-mute">Leverage</p>
-        <div className="grid grid-cols-4 gap-2">
-          {[50, 100, 200, 500].map((value) => (
+        <div className="grid grid-cols-3 gap-2">
+          {[50, 100, 200, 500, 1000, MAX_LEVERAGE].map((value) => (
             <button
               key={value}
               type="button"

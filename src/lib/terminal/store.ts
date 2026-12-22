@@ -21,6 +21,7 @@ import {
 import { preparePaperFundsTransaction } from "@/lib/terminal/paper-funds";
 import {
   createStoppedVantexBot,
+  DEFAULT_LEVERAGE,
   MAX_HISTORY_DEALS,
   vantexBotSchema,
   type VantexBotState,
@@ -185,7 +186,7 @@ export const useTerminal = create<TerminalState>()(
       showNav: true,
       showToolbox: true,
       oneClick: false,
-      leverage: 100,
+      leverage: DEFAULT_LEVERAGE,
       balance: START_BALANCE,
       paperFundsTransactions: [],
       ticketSeq: START_TICKET,
