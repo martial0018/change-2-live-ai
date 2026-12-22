@@ -1925,6 +1925,7 @@ const PhoneHistory = memo(function PhoneHistory({
   const hydrated = useTerminal((s) => s.hydrated);
   const history = useTerminal((s) => s.history);
   const paperFundsTransactions = useTerminal((s) => s.paperFundsTransactions);
+  const balance = useTerminal((s) => s.balance);
   const [tab, setTab] = useState<"positions" | "orders" | "deals">("positions");
   if (!hydrated) return <p className="px-4 py-6 text-data text-mute">Restoring account…</p>;
   const cutoff = HIST_SPAN[period] === 0 ? 0 : Date.now() - HIST_SPAN[period];
@@ -1963,7 +1964,7 @@ const PhoneHistory = memo(function PhoneHistory({
     ["Withdrawal:", -funds.withdrawal],
     ["Swap:", 0],
     ["Commission:", 0],
-    ["Balance:", profit],
+    ["Balance:", balance],
   ] as const;
   const tabs = [
     ["positions", "POSITIONS"],
