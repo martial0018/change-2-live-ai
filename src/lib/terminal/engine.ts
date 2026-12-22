@@ -1,6 +1,7 @@
 import { gaussian, hashString, mulberry32 } from "@/lib/terminal/math";
 import { simulatedPriceSeeds } from "@/lib/terminal/price-seed";
 import { getSymbol, pointOf, SYMBOLS } from "@/lib/terminal/symbols";
+import { createCoalescedNotifier } from "./coalesced-notifier.ts";
 import {
   TF_SEC,
   TIMEFRAMES,
@@ -24,6 +25,7 @@ export type FeedStatus = {
 
 const BAR_COUNT = 480;
 const BAR_CAP = 640;
+const UI_UPDATE_INTERVAL_MS = 100;
 
 function buildSeries(symbolId: string, tf: Timeframe, endMid: number): Bar[] {
   const spec = getSymbol(symbolId);
@@ -103,7 +105,13 @@ class MarketEngine {
   private readonly historicalSeries = new Set<string>();
   private readonly listeners = new Set<Listener>();
   private timer: ReturnType<typeof setInterval> | null = null;
+  private readonly notifyListeners = createCoalescedNotifier(() => {
+    for (const listener of this.listeners) listener();
+  }, UI_UPDATE_INTERVAL_MS);
   private afterTick: AfterTick | null = null;
+  private readonly notifyAfterTick = createCoalescedNotifier(() => {
+    this.afterTick?.(this.quotes);
+  }, UI_UPDATE_INTERVAL_MS);
 
   constructor() {
     for (const spec of SYMBOLS) {
@@ -226,7 +234,7 @@ class MarketEngine {
       lastUpdate: now,
     };
     this.bump();
-    this.afterTick?.(this.quotes);
+    this.notifyAfterTick();
   }
 
   peek(symbol: string, tf: Timeframe): Bar[] {
@@ -288,7 +296,7 @@ class MarketEngine {
 
   private bump() {
     this.rev += 1;
-    for (const listener of this.listeners) listener();
+    this.notifyListeners();
   }
 
   private tick() {
@@ -322,7 +330,7 @@ class MarketEngine {
       }
     }
     this.bump();
-    this.afterTick?.(this.quotes);
+    this.notifyAfterTick();
   }
 
   private applyQuoteToBars(bars: Bar[], timeframe: Timeframe, quote: Quote) {

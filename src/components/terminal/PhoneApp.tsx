@@ -32,7 +32,14 @@ import {
   X,
   History,
 } from "lucide-react";
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import { ChartPane } from "@/components/terminal/ChartPane";
 import { hasUsableQuote, market } from "@/lib/terminal/engine";
 import { formatChange, formatMoney, formatPrice, formatStamp } from "@/lib/terminal/math";
@@ -358,6 +365,7 @@ export function PhoneApp() {
   const [histPeriod, setHistPeriod] = useState<HistPeriod>("quarter");
   const [histPick, setHistPick] = useState(false);
   const [histReport, setHistReport] = useState(false);
+  const closeHistoryReport = useCallback(() => setHistReport(false), []);
   const [balanceOperationsOpen, setBalanceOperationsOpen] = useState(false);
   const [radialMenuOpen, setRadialMenuOpen] = useState(false);
   const screenTapOriginRef = useRef<{ x: number; y: number } | null>(null);
@@ -613,7 +621,7 @@ export function PhoneApp() {
             sort={histSort}
             period={histPeriod}
             report={histReport}
-            onCloseReport={() => setHistReport(false)}
+            onCloseReport={closeHistoryReport}
           />
         ) : null}
         {pane === "messages" ? <PhoneMessages /> : null}
@@ -1901,7 +1909,7 @@ export function PhoneTrade({ byProfit }: { byProfit: boolean }) {
   );
 }
 
-function PhoneHistory({
+const PhoneHistory = memo(function PhoneHistory({
   symbol,
   sort,
   period,
@@ -2086,7 +2094,7 @@ function PhoneHistory({
       ) : null}
     </div>
   );
-}
+});
 
 function PhoneBalanceOperations({ onClose }: { onClose: () => void }) {
   const transactPaperFunds = useTerminal((state) => state.transactPaperFunds);
