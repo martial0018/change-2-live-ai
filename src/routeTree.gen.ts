@@ -15,8 +15,8 @@ import { Route as LoginRouteImport } from './routes/login'
 import { Route as VantexRouteImport } from './routes/vantex'
 import { Route as ApiHistoryRouteImport } from './routes/api.history'
 import { Route as ApiQuotesRouteImport } from './routes/api.quotes'
+import { Route as VantexAccessRouteImport } from './routes/vantex_.access'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
-import { Route as ApiVantexAnalyzeRouteImport } from './routes/api.vantex.analyze'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -48,14 +48,14 @@ const ApiQuotesRoute = ApiQuotesRouteImport.update({
   path: '/api/quotes',
   getParentRoute: () => rootRouteImport,
 } as any)
+const VantexAccessRoute = VantexAccessRouteImport.update({
+  id: '/vantex_/access',
+  path: '/vantex/access',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   id: '/api/auth/$',
   path: '/api/auth/$',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ApiVantexAnalyzeRoute = ApiVantexAnalyzeRouteImport.update({
-  id: '/api/vantex/analyze',
-  path: '/api/vantex/analyze',
   getParentRoute: () => rootRouteImport,
 } as any)
 
@@ -66,8 +66,8 @@ export interface FileRoutesByFullPath {
   '/vantex': typeof VantexRoute
   '/api/history': typeof ApiHistoryRoute
   '/api/quotes': typeof ApiQuotesRoute
+  '/vantex/access': typeof VantexAccessRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
-  '/api/vantex/analyze': typeof ApiVantexAnalyzeRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -76,8 +76,8 @@ export interface FileRoutesByTo {
   '/vantex': typeof VantexRoute
   '/api/history': typeof ApiHistoryRoute
   '/api/quotes': typeof ApiQuotesRoute
+  '/vantex/access': typeof VantexAccessRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
-  '/api/vantex/analyze': typeof ApiVantexAnalyzeRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -87,8 +87,8 @@ export interface FileRoutesById {
   '/vantex': typeof VantexRoute
   '/api/history': typeof ApiHistoryRoute
   '/api/quotes': typeof ApiQuotesRoute
+  '/vantex_/access': typeof VantexAccessRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
-  '/api/vantex/analyze': typeof ApiVantexAnalyzeRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -99,8 +99,8 @@ export interface FileRouteTypes {
     | '/vantex'
     | '/api/history'
     | '/api/quotes'
+    | '/vantex/access'
     | '/api/auth/$'
-    | '/api/vantex/analyze'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -109,8 +109,8 @@ export interface FileRouteTypes {
     | '/vantex'
     | '/api/history'
     | '/api/quotes'
+    | '/vantex/access'
     | '/api/auth/$'
-    | '/api/vantex/analyze'
   id:
     | '__root__'
     | '/'
@@ -119,8 +119,8 @@ export interface FileRouteTypes {
     | '/vantex'
     | '/api/history'
     | '/api/quotes'
+    | '/vantex_/access'
     | '/api/auth/$'
-    | '/api/vantex/analyze'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -130,8 +130,8 @@ export interface RootRouteChildren {
   VantexRoute: typeof VantexRoute
   ApiHistoryRoute: typeof ApiHistoryRoute
   ApiQuotesRoute: typeof ApiQuotesRoute
+  VantexAccessRoute: typeof VantexAccessRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
-  ApiVantexAnalyzeRoute: typeof ApiVantexAnalyzeRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -178,18 +178,18 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiQuotesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/vantex_/access': {
+      id: '/vantex_/access'
+      path: '/vantex/access'
+      fullPath: '/vantex/access'
+      preLoaderRoute: typeof VantexAccessRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/auth/$': {
       id: '/api/auth/$'
       path: '/api/auth/$'
       fullPath: '/api/auth/$'
       preLoaderRoute: typeof ApiAuthSplatRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/vantex/analyze': {
-      id: '/api/vantex/analyze'
-      path: '/api/vantex/analyze'
-      fullPath: '/api/vantex/analyze'
-      preLoaderRoute: typeof ApiVantexAnalyzeRouteImport
       parentRoute: typeof rootRouteImport
     }
   }
@@ -202,8 +202,8 @@ const rootRouteChildren: RootRouteChildren = {
   VantexRoute: VantexRoute,
   ApiHistoryRoute: ApiHistoryRoute,
   ApiQuotesRoute: ApiQuotesRoute,
+  VantexAccessRoute: VantexAccessRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
-  ApiVantexAnalyzeRoute: ApiVantexAnalyzeRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

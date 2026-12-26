@@ -150,6 +150,8 @@ export const startSharedVantexBot = createServerFn({ method: "POST" })
   .validator((input: unknown) => startBotInputSchema.parse(input))
   .middleware([authMiddleware])
   .handler(async ({ context, data }) => {
+    const { requireVantexAccess } = await import("./vantex-access.server");
+    await requireVantexAccess(context.userId);
     if (!getSymbol(data.symbol)) throw new Error("Choose a supported trading instrument.");
     const volume = normalizeVolume(data.volume);
     if (volume === null) throw new Error("Lot size must be between 0.01 and 100.00.");
@@ -161,9 +163,11 @@ export const startSharedVantexBot = createServerFn({ method: "POST" })
 
 export const stopSharedVantexBot = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .handler(async ({ context }) =>
-    updateVantexBot(context.userId, (account) => stopVantexBot(account)),
-  );
+  .handler(async ({ context }) => {
+    const { requireVantexAccess } = await import("./vantex-access.server");
+    await requireVantexAccess(context.userId);
+    return updateVantexBot(context.userId, (account) => stopVantexBot(account));
+  });
 
 const saveInputSchema = z
   .object({

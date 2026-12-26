@@ -41,6 +41,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { ChartPane } from "@/components/terminal/ChartPane";
+import { FBS_DEMO_ACCOUNT_NUMBER } from "@/lib/terminal/demo-account";
 import { hasUsableQuote, market } from "@/lib/terminal/engine";
 import { formatChange, formatMoney, formatPrice, formatStamp } from "@/lib/terminal/math";
 import { summarizePaperFundsTransactions } from "@/lib/terminal/paper-funds";
@@ -2356,7 +2357,7 @@ function PhoneMenu({
               BRYANT GORDON
             </p>
             <p className="whitespace-nowrap text-[13px] leading-[17px] text-[#888]">
-              110828098 - FBS-Real
+              {FBS_DEMO_ACCOUNT_NUMBER} - FBS-Real
             </p>
             <button
               type="button"

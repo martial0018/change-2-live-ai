@@ -33,6 +33,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Dialogs } from "@/components/terminal/Dialogs";
 import { MarketRuntime } from "@/components/terminal/MarketRuntime";
 import { PositionsPage } from "@/components/terminal/PositionsPage";
+import { FBS_DEMO_ACCOUNT_NUMBER } from "@/lib/terminal/demo-account";
 import { market, hasUsableQuote } from "@/lib/terminal/engine";
 import { formatMoney } from "@/lib/terminal/math";
 import { cleanLegacyDisplayCopy } from "@/lib/terminal/display-copy";
@@ -400,7 +401,7 @@ export function FbsCompanion() {
             <>
               <div className="flex items-center justify-center gap-1.5 py-1">
                 <span className="rounded-full bg-fbs-real-badge px-3 py-0.5 text-xs leading-4 text-white">
-                  Real 40231984
+                  Real {FBS_DEMO_ACCOUNT_NUMBER}
                 </span>
                 <button
                   type="button"
@@ -426,7 +427,7 @@ export function FbsCompanion() {
             <>
               <div className="flex items-center justify-center gap-2">
                 <span className="rounded-full bg-fbs-real-badge px-3 py-0.5 text-xs leading-4 text-white">
-                  Real 40231984
+                  Real {FBS_DEMO_ACCOUNT_NUMBER}
                 </span>
                 <button
                   type="button"
@@ -451,7 +452,7 @@ export function FbsCompanion() {
           ) : tab === "funds" ? (
             <div className="flex items-center justify-center">
               <span className="rounded-full bg-fbs-real-badge px-3 py-0.5 text-xs leading-4 text-white">
-                Real 40231984
+                Real {FBS_DEMO_ACCOUNT_NUMBER}
               </span>
             </div>
           ) : (
@@ -1676,7 +1677,9 @@ function FundsMethodsAccountCard() {
         </span>
         <div>
           <p className="text-base font-bold leading-5 text-[#222]">${formatMoney(balance)}</p>
-          <p className="text-sm leading-5 text-[#666]">Standard&nbsp; 40231984</p>
+          <p className="text-sm leading-5 text-[#666]">
+            Standard&nbsp; {FBS_DEMO_ACCOUNT_NUMBER}
+          </p>
         </div>
       </div>
       <ChevronRight className="size-5 text-[#777]" />

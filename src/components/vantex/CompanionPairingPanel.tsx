@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Check, Copy, Link2, RotateCw, Unlink } from "lucide-react";
+import { Check, ChevronDown, Copy, Link2, RotateCw, Unlink } from "lucide-react";
 import {
   createCompanionPairingCode,
   revokeCompanionAppAccess,
@@ -17,6 +17,7 @@ export function CompanionPairingPanel() {
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [expanded, setExpanded] = useState(false);
 
   const createCode = async () => {
     setPending(true);
@@ -68,18 +69,31 @@ export function CompanionPairingPanel() {
 
   return (
     <section className="rounded-2xl border border-line bg-panel p-5 md:p-6">
-      <div className="flex items-start gap-3">
+      <button
+        aria-expanded={expanded}
+        className="flex w-full items-start gap-3 text-left"
+        onClick={() => setExpanded((current) => !current)}
+        type="button"
+      >
         <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-accent/15 text-accent">
           <Link2 className="size-5" aria-hidden="true" />
         </span>
-        <div>
-          <h2 className="font-semibold">Connect FBS and Meridian</h2>
-          <p className="mt-1 text-sm leading-5 text-mute">
-            Generate one private code and enter it once in each companion app. It expires in 10
-            minutes, works once per app, and never shares your Vantex sign-in.
-          </p>
+        <div className="min-w-0 flex-1">
+          <h2 className="font-semibold">Vantex AI Scalper EA</h2>
+          {expanded ? (
+            <p className="mt-1 text-sm leading-5 text-mute">
+              Generate one private code and enter it once in each companion app. It expires in 10
+              minutes, works once per app, and never shares your Vantex sign-in.
+            </p>
+          ) : null}
         </div>
-      </div>
+        <ChevronDown
+          aria-hidden="true"
+          className={`mt-1 size-5 shrink-0 text-mute transition-transform duration-200 ${expanded ? "rotate-180" : ""}`}
+        />
+      </button>
+      {expanded ? (
+        <>
       <div className="mt-4 flex flex-wrap items-center gap-2">
         <button
           type="button"
@@ -128,6 +142,8 @@ export function CompanionPairingPanel() {
           </button>
         ))}
       </div>
+        </>
+      ) : null}
     </section>
   );
 }

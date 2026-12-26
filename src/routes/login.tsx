@@ -1,10 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState, type FormEvent } from "react";
+import { ArrowRight, LockKeyhole, ShieldCheck } from "lucide-react";
 import { authClient, authEnabled } from "@/lib/auth/client";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
 
 export const Route = createFileRoute("/login")({
-  head: () => ({ meta: [{ title: "Shared Account" }] }),
+  head: () => ({ meta: [{ title: "Scalper EA — Log in" }] }),
   component: LoginPage,
 });
 
@@ -14,11 +15,8 @@ function getReturnTo(): string {
   const candidate = new URLSearchParams(window.location.search).get("next") ?? "/";
   try {
     const destination = new URL(candidate, window.location.origin);
-    const allowedPaths = new Set(["/", "/fbs", "/vantex"]);
-    if (
-      destination.origin !== window.location.origin ||
-      !allowedPaths.has(destination.pathname)
-    ) {
+    const allowedPaths = new Set(["/", "/fbs", "/vantex", "/vantex/access"]);
+    if (destination.origin !== window.location.origin || !allowedPaths.has(destination.pathname)) {
       return "/";
     }
     return `${destination.pathname}${destination.search}`;
@@ -46,7 +44,9 @@ function LoginPage() {
           ? await authClient.signUp.email({ name: name.trim(), email: email.trim(), password })
           : await authClient.signIn.email({ email: email.trim(), password });
       if (result.error) {
-        setError(result.error.message ?? "Authentication failed. Check your details and try again.");
+        setError(
+          result.error.message ?? "Authentication failed. Check your details and try again.",
+        );
         return;
       }
       window.location.assign(getReturnTo());
@@ -62,46 +62,66 @@ function LoginPage() {
   }
 
   return (
-    <main className="grid min-h-dvh place-items-center bg-desk px-4 py-8 text-ink">
-      <section className="w-full max-w-md space-y-5 rounded-lg border border-line bg-panel p-6 shadow-xl sm:p-8">
-        <header className="space-y-2">
-          <p className="font-mono text-data uppercase tracking-widest text-mute">
-            Change 2 Live · Trading
-          </p>
-          <h1 className="text-2xl font-semibold">
-            {user ? "Account connected" : mode === "sign-up" ? "Create your account" : "Welcome back"}
-          </h1>
-          <p className="text-sm leading-6 text-mute">
-            One private account shares your balance, open trades, orders, and history across
-            Vantex, FBS, and MetaTrader 5. Start with Vantex to bring its current account into sync.
-          </p>
+    <main className="vantex-login-shell grid min-h-dvh place-items-center overflow-hidden px-4 py-8 text-ink">
+      <div className="vantex-login-orbit vantex-login-orbit-one" aria-hidden="true" />
+      <div className="vantex-login-orbit vantex-login-orbit-two" aria-hidden="true" />
+      <section className="vantex-login-card relative w-full max-w-md overflow-hidden rounded-[1.65rem] border border-line bg-panel p-5 shadow-2xl sm:p-8">
+        <div className="vantex-login-card-glow" aria-hidden="true" />
+        <header className="relative space-y-3">
+          <div className="flex items-center gap-3">
+            <span className="vantex-login-brand">
+              <img
+                alt=""
+                aria-hidden="true"
+                className="size-9 rounded-md object-cover"
+                src="/vantex-login-logo.png"
+              />
+            </span>
+            <div>
+              <p className="font-mono text-[0.65rem] uppercase tracking-[0.22em] text-accent">
+                VANTEX AI · SCALPER EA
+              </p>
+              <p className="mt-1 text-[0.62rem] uppercase tracking-[0.14em] text-mute">
+                Secure trading access
+              </p>
+            </div>
+          </div>
+          <div className="border-t border-line/70 pt-4">
+            <h1 className="text-[1.75rem] font-semibold tracking-tight">
+              {user ? "Account connected" : mode === "sign-up" ? "Create your account" : "Welcome back"}
+            </h1>
+            <p className="mt-2 text-sm leading-6 text-mute">
+              Sign in to your account to continue to the VANTEX access-code step.
+            </p>
+          </div>
         </header>
 
         {isPending ? (
-          <p role="status" className="text-sm text-mute">
+          <div className="vantex-login-status mt-6" role="status">
+            <span className="vantex-login-spinner" aria-hidden="true" />
             Checking your account…
-          </p>
+          </div>
         ) : user ? (
           <button
             onClick={() => window.location.assign(getReturnTo())}
-            className="flex min-h-11 items-center justify-center rounded-md bg-accent px-4 py-2 text-sm font-semibold text-on-accent transition-colors hover:brightness-110"
+            className="vantex-login-submit mt-6"
             type="button"
           >
-            Continue to app
+            <span>Continue to app</span>
+            <ArrowRight className="size-4" aria-hidden="true" />
           </button>
         ) : !authEnabled ? (
-          <p role="alert" className="text-sm text-down">
+          <div className="vantex-login-status mt-6 text-down" role="alert">
             Account sign-in is currently unavailable.
-          </p>
+          </div>
         ) : (
           <>
-            <form className="space-y-4" onSubmit={(event) => void submit(event)}>
+            <form className="relative mt-6 space-y-4" onSubmit={(event) => void submit(event)}>
               {mode === "sign-up" ? (
-                <label className="block space-y-1.5 text-sm">
-                  <span className="text-mute">Name</span>
+                <label className="vantex-login-field block">
+                  <span>Name</span>
                   <input
                     autoComplete="name"
-                    className="min-h-11 w-full rounded-md border border-line bg-desk px-3 outline-none transition-colors focus:border-accent"
                     maxLength={100}
                     onChange={(event) => setName(event.currentTarget.value)}
                     required
@@ -109,22 +129,20 @@ function LoginPage() {
                   />
                 </label>
               ) : null}
-              <label className="block space-y-1.5 text-sm">
-                <span className="text-mute">Email</span>
+              <label className="vantex-login-field block">
+                <span>Email</span>
                 <input
                   autoComplete="email"
-                  className="min-h-11 w-full rounded-md border border-line bg-desk px-3 outline-none transition-colors focus:border-accent"
                   onChange={(event) => setEmail(event.currentTarget.value)}
                   required
                   type="email"
                   value={email}
                 />
               </label>
-              <label className="block space-y-1.5 text-sm">
-                <span className="text-mute">Password</span>
+              <label className="vantex-login-field block">
+                <span>Password</span>
                 <input
                   autoComplete={mode === "sign-up" ? "new-password" : "current-password"}
-                  className="min-h-11 w-full rounded-md border border-line bg-desk px-3 outline-none transition-colors focus:border-accent"
                   minLength={8}
                   onChange={(event) => setPassword(event.currentTarget.value)}
                   required
@@ -133,26 +151,30 @@ function LoginPage() {
                 />
               </label>
               {error ? (
-                <p role="alert" className="rounded-md border border-down/40 bg-down/10 px-3 py-2 text-sm text-down">
+                <p
+                  role="alert"
+                  className="rounded-md border border-down/40 bg-down/10 px-3 py-2 text-sm text-down"
+                >
                   {error}
                 </p>
               ) : null}
               <button
-                className="min-h-11 w-full rounded-md bg-accent px-4 py-2 text-sm font-semibold text-on-accent transition-colors hover:brightness-110 disabled:cursor-wait disabled:opacity-60"
+                className="vantex-login-submit"
                 disabled={submitting}
                 type="submit"
               >
-                {submitting
-                  ? "Working…"
-                  : mode === "sign-up"
-                    ? "Create account"
-                    : "Sign in"}
+                <span>{submitting ? "Working…" : mode === "sign-up" ? "Create account" : "Continue"}</span>
+                {submitting ? (
+                  <span className="vantex-login-spinner" aria-hidden="true" />
+                ) : (
+                  <ArrowRight className="size-4" aria-hidden="true" />
+                )}
               </button>
             </form>
-            <p className="text-center text-sm text-mute">
+            <p className="relative mt-5 text-center text-xs text-mute">
               {mode === "sign-up" ? "Already registered?" : "New to the shared account?"}{" "}
               <button
-                className="font-medium text-ink underline underline-offset-4"
+                className="font-semibold text-accent"
                 onClick={() => {
                   setError(null);
                   setMode(mode === "sign-up" ? "sign-in" : "sign-up");
@@ -164,6 +186,13 @@ function LoginPage() {
             </p>
           </>
         )}
+        <div className="vantex-login-trust relative mt-5">
+          <ShieldCheck className="size-3.5" aria-hidden="true" />
+          <span>Encrypted session</span>
+          <i />
+          <LockKeyhole className="size-3" aria-hidden="true" />
+          <span>Protected access</span>
+        </div>
       </section>
     </main>
   );

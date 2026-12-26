@@ -111,6 +111,1664 @@
   }
 }
 
+.vantex-dashboard {
+  position: relative;
+  isolation: isolate;
+  background:
+    radial-gradient(circle at 50% -10%, color-mix(in srgb, var(--color-accent) 13%, transparent), transparent 38rem),
+    var(--color-desk);
+}
+
+.vantex-dashboard::before {
+  position: fixed;
+  z-index: -1;
+  inset: 0;
+  pointer-events: none;
+  content: "";
+  opacity: 0.22;
+  background-image:
+    linear-gradient(rgba(61, 143, 214, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(61, 143, 214, 0.035) 1px, transparent 1px);
+  background-size: 32px 32px;
+  mask-image: linear-gradient(to bottom, black, transparent 72%);
+}
+
+.vantex-header {
+  animation: vantex-rise 500ms cubic-bezier(0.2, 0.75, 0.2, 1) both;
+  border-bottom: 1px solid color-mix(in srgb, var(--color-accent) 15%, var(--color-line));
+}
+
+.vantex-brand-mark {
+  position: relative;
+  overflow: hidden;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-accent) 18%, transparent);
+}
+
+.vantex-system-chip {
+  display: inline-flex;
+  min-height: 1.75rem;
+  align-items: center;
+  gap: 0.45rem;
+  border: 1px solid color-mix(in srgb, var(--color-up) 22%, var(--color-line));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-up) 6%, var(--color-panel));
+  padding: 0 0.65rem;
+  color: color-mix(in srgb, var(--color-up) 78%, var(--color-ink));
+  font-size: 0.625rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.vantex-system-chip span {
+  width: 0.38rem;
+  height: 0.38rem;
+  border-radius: 999px;
+  background: var(--color-up);
+  box-shadow: 0 0 9px var(--color-up);
+}
+
+.vantex-brand-mark::after {
+  position: absolute;
+  width: 120%;
+  height: 32%;
+  content: "";
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, white 28%, transparent), transparent);
+  transform: translateX(-130%) rotate(-35deg);
+  animation: vantex-shimmer 5s ease-in-out infinite;
+}
+
+.vantex-overview {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-color: color-mix(in srgb, var(--color-accent) 28%, var(--color-line));
+  border-radius: 1.35rem;
+  background:
+    linear-gradient(145deg, color-mix(in srgb, var(--color-accent) 9%, var(--color-panel)), var(--color-panel) 58%);
+  box-shadow:
+    0 24px 60px rgba(0, 0, 0, 0.22),
+    inset 0 1px 0 color-mix(in srgb, white 4%, transparent);
+  animation: vantex-rise 620ms 80ms cubic-bezier(0.2, 0.75, 0.2, 1) both;
+}
+
+.vantex-overview > :nth-child(1) {
+  order: 1;
+}
+
+.vantex-overview > .vantex-market-card {
+  order: 2;
+}
+
+.vantex-overview > .vantex-control {
+  order: 3;
+}
+
+.vantex-overview > p {
+  order: 4;
+}
+
+.vantex-overview > .vantex-home-settings {
+  order: 5;
+}
+
+.vantex-overview > .vantex-section-label {
+  order: 6;
+}
+
+.vantex-overview > [aria-label="Shared account summary"] {
+  order: 7;
+}
+
+.vantex-section-panel {
+  position: relative;
+  overflow: hidden;
+  border-color: color-mix(in srgb, var(--color-accent) 18%, var(--color-line));
+  background:
+    linear-gradient(145deg, color-mix(in srgb, var(--color-accent) 6%, var(--color-panel)), var(--color-panel) 64%);
+  box-shadow:
+    0 20px 48px rgba(0, 0, 0, 0.18),
+    inset 0 1px 0 color-mix(in srgb, white 4%, transparent);
+  animation: vantex-rise 520ms cubic-bezier(0.2, 0.75, 0.2, 1) both;
+}
+
+.vantex-section-panel::before {
+  position: absolute;
+  width: 12rem;
+  height: 12rem;
+  right: -9rem;
+  top: -10rem;
+  border: 1px solid color-mix(in srgb, var(--color-accent) 12%, transparent);
+  border-radius: 999px;
+  content: "";
+  pointer-events: none;
+}
+
+.vantex-section-panel > * {
+  position: relative;
+  z-index: 1;
+}
+
+.vantex-section-panel h2 {
+  letter-spacing: -0.02em;
+}
+
+.vantex-section-panel input,
+.vantex-section-panel select,
+.vantex-section-panel button[role="combobox"] {
+  border-radius: 0.78rem;
+  transition:
+    border-color 160ms ease,
+    box-shadow 160ms ease,
+    transform 160ms ease,
+    background 160ms ease;
+}
+
+.vantex-section-panel input:focus,
+.vantex-section-panel select:focus,
+.vantex-section-panel button[role="combobox"]:focus-visible {
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent) 13%, transparent);
+  transform: translateY(-1px);
+}
+
+.vantex-section-panel [class*="rounded-xl"][class*="bg-desk"],
+.vantex-section-panel [class*="rounded-lg"][class*="bg-raised"] {
+  border-color: color-mix(in srgb, var(--color-accent) 10%, var(--color-line));
+}
+
+.vantex-eyebrow {
+  color: var(--color-accent);
+  font-size: 0.625rem;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.vantex-status {
+  backdrop-filter: blur(8px);
+}
+
+.vantex-status span {
+  box-shadow: 0 0 8px currentColor;
+}
+
+.vantex-section-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--color-mute);
+  font-size: 0.625rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.vantex-section-label span:last-child {
+  color: var(--color-up);
+  font-size: 0.5625rem;
+}
+
+.vantex-overview::before {
+  position: absolute;
+  width: 16rem;
+  height: 16rem;
+  border: 1px solid color-mix(in srgb, var(--color-accent) 14%, transparent);
+  border-radius: 999px;
+  content: "";
+  right: -10rem;
+  top: -11rem;
+  pointer-events: none;
+}
+
+.vantex-control {
+  background: color-mix(in srgb, var(--color-desk) 88%, var(--color-accent));
+  box-shadow: inset 0 1px color-mix(in srgb, white 4%, transparent);
+}
+
+.vantex-broker-status {
+  position: relative;
+  min-width: 7.25rem;
+  overflow: hidden;
+  letter-spacing: 0.02em;
+  box-shadow: inset 0 1px 0 color-mix(in srgb, white 5%, transparent);
+  transition:
+    transform 180ms ease,
+    border-color 180ms ease,
+    box-shadow 180ms ease;
+}
+
+.vantex-broker-status:not(:disabled):hover {
+  border-color: var(--color-accent);
+  transform: translateY(-1px);
+  box-shadow: 0 8px 22px color-mix(in srgb, var(--color-accent) 16%, transparent);
+}
+
+.vantex-broker-status.is-connected {
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, white 8%, transparent),
+    0 8px 22px color-mix(in srgb, var(--color-up) 12%, transparent);
+}
+
+.vantex-broker-status-dot {
+  width: 0.42rem;
+  height: 0.42rem;
+  border-radius: 999px;
+  background: var(--color-mute);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-mute) 10%, transparent);
+}
+
+.vantex-broker-status-icon {
+  display: grid;
+  width: 1.35rem;
+  height: 1.35rem;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, var(--color-up) 38%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-up) 12%, transparent);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--color-up) 18%, transparent);
+}
+
+.vantex-market-card {
+  position: relative;
+  overflow: hidden;
+  max-height: 14.5rem;
+  border: 1px solid color-mix(in srgb, var(--color-accent) 24%, var(--color-line));
+  border-radius: 1.1rem;
+  background:
+    radial-gradient(circle at 85% 20%, color-mix(in srgb, var(--color-accent) 12%, transparent), transparent 45%),
+    linear-gradient(145deg, color-mix(in srgb, var(--color-panel) 94%, var(--color-accent)), var(--color-desk));
+  box-shadow: 0 16px 38px rgba(0, 0, 0, 0.18);
+}
+
+.vantex-market-card::after {
+  position: absolute;
+  width: 7rem;
+  height: 7rem;
+  border: 1px solid color-mix(in srgb, var(--color-accent) 12%, transparent);
+  border-radius: 999px;
+  content: "";
+  right: -4.5rem;
+  bottom: -5.5rem;
+  pointer-events: none;
+}
+
+.vantex-market-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.55rem 0.75rem 0.42rem;
+}
+
+.vantex-market-symbol {
+  font-family: var(--font-mono);
+  font-size: 0.875rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.vantex-market-caption {
+  margin-top: 0.2rem;
+  color: var(--color-mute);
+  font-size: 0.55rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+}
+
+.vantex-market-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+  border: 1px solid color-mix(in srgb, var(--color-up) 24%, var(--color-line));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-up) 7%, transparent);
+  padding: 0.32rem 0.48rem;
+  color: var(--color-up);
+  font-size: 0.55rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.vantex-market-live span {
+  width: 0.32rem;
+  height: 0.32rem;
+  border-radius: 999px;
+  background: var(--color-up);
+  box-shadow: 0 0 8px var(--color-up);
+  animation: vantex-market-pulse 1.8s ease-in-out infinite;
+}
+
+.vantex-candle-chart {
+  position: relative;
+  height: 7.25rem;
+  margin: 0 0.65rem;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--color-line) 88%, transparent);
+  border-radius: 0.75rem;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--color-accent) 4%, transparent), transparent),
+    color-mix(in srgb, var(--color-desk) 82%, var(--color-chart));
+}
+
+.vantex-chart-toolbar {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  height: 1.35rem;
+  align-items: center;
+  gap: 0.45rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--color-line) 72%, transparent);
+  padding: 0 0.5rem;
+  color: var(--color-mute);
+  font-family: var(--font-mono);
+  font-size: 0.46rem;
+  white-space: nowrap;
+}
+
+.vantex-chart-toolbar span:last-child {
+  color: var(--color-up);
+}
+
+.vantex-terminal-chart {
+  width: 100%;
+  height: calc(100% - 1.35rem);
+  overflow: visible;
+}
+
+.vantex-chart-grid-line {
+  stroke: color-mix(in srgb, var(--color-accent) 13%, transparent);
+  stroke-width: 0.55;
+  vector-effect: non-scaling-stroke;
+}
+
+.vantex-sma-line {
+  stroke: #79bfff;
+  stroke-width: 1.15;
+  opacity: 0.72;
+  vector-effect: non-scaling-stroke;
+  stroke-dasharray: 3 2;
+  animation: vantex-sma-flow 2.8s linear infinite;
+}
+
+.vantex-candle-set {
+  animation: vantex-candle-enter 700ms calc(var(--candle-index) * 55ms) both;
+  transform-box: fill-box;
+  transform-origin: bottom;
+}
+
+.vantex-wick-up,
+.vantex-body-up {
+  stroke: #3dd598;
+  fill: #3dd598;
+  color: #3dd598;
+  stroke-width: 0.8;
+  vector-effect: non-scaling-stroke;
+}
+
+.vantex-wick-down,
+.vantex-body-down {
+  stroke: #ff5d62;
+  fill: #ff5d62;
+  color: #ff5d62;
+  stroke-width: 0.8;
+  vector-effect: non-scaling-stroke;
+}
+
+.vantex-current-line {
+  stroke: #3dd598;
+  stroke-width: 0.7;
+  stroke-dasharray: 2 2;
+  opacity: 0.7;
+  vector-effect: non-scaling-stroke;
+}
+
+.vantex-price-tag {
+  fill: #228c63;
+}
+
+.vantex-price-text,
+.vantex-axis-text {
+  fill: #dceaff;
+  font-family: var(--font-mono);
+  font-size: 5px;
+}
+
+.vantex-axis-text {
+  fill: #6f8299;
+  font-size: 4.5px;
+}
+
+.vantex-crosshair-x,
+.vantex-crosshair-y {
+  stroke: #79bfff;
+  stroke-width: 0.55;
+  stroke-dasharray: 2 3;
+  opacity: 0.52;
+  vector-effect: non-scaling-stroke;
+  animation: vantex-crosshair 5s ease-in-out infinite alternate;
+}
+
+.vantex-crosshair-point {
+  fill: #dceaff;
+  stroke: #79bfff;
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+  filter: drop-shadow(0 0 3px #79bfff);
+}
+
+.vantex-volume-bar {
+  opacity: 0.75;
+  vector-effect: non-scaling-stroke;
+}
+
+.vantex-chart-grid {
+  position: absolute;
+  inset: 0;
+  opacity: 0.55;
+  background-image:
+    linear-gradient(rgba(61, 143, 214, 0.08) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(61, 143, 214, 0.08) 1px, transparent 1px);
+  background-size: 100% 25%, 12.5% 100%;
+  animation: vantex-grid-drift 8s linear infinite;
+}
+
+.vantex-chart-candles {
+  position: absolute;
+  inset: 0.45rem 0.35rem 0.35rem;
+  display: grid;
+  grid-template-columns: repeat(15, 1fr);
+  align-items: end;
+  gap: 0.22rem;
+}
+
+.vantex-candle {
+  position: relative;
+  width: 54%;
+  height: var(--candle-height);
+  justify-self: center;
+  min-height: 18%;
+  border-radius: 1px;
+  background: var(--color-up);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--color-up) 28%, transparent);
+  transform-origin: bottom;
+  animation: vantex-candle-in 4.8s var(--candle-delay) ease-in-out infinite alternate;
+}
+
+.vantex-candle.is-down {
+  background: var(--color-down);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--color-down) 24%, transparent);
+}
+
+.vantex-candle i {
+  position: absolute;
+  width: 1px;
+  height: 1.75rem;
+  left: 50%;
+  top: -0.65rem;
+  background: currentColor;
+  opacity: 0.75;
+  transform: translateX(-50%);
+}
+
+.vantex-candle.is-up i {
+  color: var(--color-up);
+}
+
+.vantex-candle.is-down i {
+  color: var(--color-down);
+}
+
+.vantex-chart-sweep {
+  position: absolute;
+  width: 36%;
+  height: 100%;
+  left: -42%;
+  top: 0;
+  background: linear-gradient(90deg, transparent, rgba(126, 202, 255, 0.12), transparent);
+  transform: skewX(-16deg);
+  animation: vantex-chart-sweep 5s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.vantex-market-foot {
+  display: flex;
+  align-items: center;
+  gap: 0.18rem;
+  padding: 0.38rem 0.65rem 0.42rem;
+  color: var(--color-mute);
+  font-size: 0.55rem;
+  font-weight: 700;
+}
+
+.vantex-market-foot span {
+  display: grid;
+  min-width: 1.85rem;
+  height: 1.45rem;
+  place-items: center;
+  border-radius: 0.35rem;
+}
+
+.vantex-market-foot span.is-active {
+  background: color-mix(in srgb, var(--color-accent) 16%, transparent);
+  color: var(--color-accent);
+}
+
+.vantex-market-foot strong {
+  margin-left: auto;
+  color: var(--color-faint);
+  font-size: 0.5rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.vantex-home-settings {
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--color-accent) 20%, var(--color-line));
+  border-radius: 1rem;
+  background: color-mix(in srgb, var(--color-panel) 94%, var(--color-accent));
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.14);
+}
+
+.vantex-home-settings-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--color-line) 86%, transparent);
+  padding: 0.72rem 0.8rem;
+}
+
+.vantex-home-settings-head p {
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.vantex-home-settings-head div span {
+  display: block;
+  margin-top: 0.12rem;
+  color: var(--color-mute);
+  font-size: 0.58rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.vantex-home-settings-head > span {
+  border: 1px solid color-mix(in srgb, var(--color-up) 24%, var(--color-line));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-up) 7%, transparent);
+  padding: 0.28rem 0.48rem;
+  color: var(--color-up);
+  font-size: 0.54rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.vantex-home-settings-head > span.is-running {
+  border-color: color-mix(in srgb, var(--color-down) 24%, var(--color-line));
+  background: color-mix(in srgb, var(--color-down) 7%, transparent);
+  color: var(--color-down);
+}
+
+.vantex-home-settings-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.55rem;
+  padding: 0.65rem;
+}
+
+.vantex-home-field {
+  min-width: 0;
+}
+
+.vantex-home-field-wide {
+  grid-column: 1 / -1;
+}
+
+.vantex-home-field label {
+  display: block;
+  margin-bottom: 0.35rem;
+  color: var(--color-mute);
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.vantex-home-field select,
+.vantex-home-field input {
+  width: 100%;
+  min-height: 2.75rem;
+  border: 1px solid color-mix(in srgb, var(--color-accent) 16%, var(--color-line));
+  border-radius: 0.65rem;
+  background: color-mix(in srgb, var(--color-desk) 88%, var(--color-panel));
+  padding: 0 0.65rem;
+  color: var(--color-ink);
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  outline: none;
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+
+.vantex-home-field select:focus,
+.vantex-home-field input:focus {
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent) 13%, transparent);
+}
+
+.vantex-home-field select:disabled,
+.vantex-home-field input:disabled {
+  cursor: not-allowed;
+  opacity: 0.58;
+}
+
+@keyframes vantex-market-pulse {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: scale(0.82);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.18);
+  }
+}
+
+@keyframes vantex-grid-drift {
+  to {
+    background-position: 0 25%, 12.5% 0;
+  }
+}
+
+@keyframes vantex-candle-in {
+  0%,
+  18% {
+    opacity: 0.72;
+    transform: scaleY(0.82);
+  }
+  82%,
+  100% {
+    opacity: 1;
+    transform: scaleY(1);
+  }
+}
+
+@keyframes vantex-chart-sweep {
+  0%,
+  35% {
+    left: -42%;
+  }
+  75%,
+  100% {
+    left: 112%;
+  }
+}
+
+@keyframes vantex-sma-flow {
+  to {
+    stroke-dashoffset: -20;
+  }
+}
+
+@keyframes vantex-candle-enter {
+  from {
+    opacity: 0;
+    transform: scaleY(0.15);
+  }
+  to {
+    opacity: 1;
+    transform: scaleY(1);
+  }
+}
+
+@keyframes vantex-crosshair {
+  0% {
+    transform: translateX(-8px);
+  }
+  100% {
+    transform: translateX(18px);
+  }
+}
+
+.vantex-primary-button {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  min-height: 4.25rem;
+  border-radius: 999px 0.45rem 999px 0.45rem;
+  border: 1px solid color-mix(in srgb, white 22%, var(--color-accent));
+  background:
+    linear-gradient(105deg, color-mix(in srgb, var(--color-accent) 84%, #07111d), #4ea7ee 58%, #2877b8);
+  color: #061018;
+  letter-spacing: 0.01em;
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, white 48%, transparent),
+    inset 0 -1px 0 color-mix(in srgb, #061018 24%, transparent),
+    0 12px 30px color-mix(in srgb, var(--color-accent) 32%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--color-accent) 12%, transparent);
+  transition:
+    transform 180ms ease,
+    box-shadow 180ms ease,
+    filter 180ms ease,
+    background 180ms ease;
+}
+
+.vantex-primary-button:hover {
+  filter: saturate(1.08) brightness(1.05);
+  transform: translateY(-3px);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, white 56%, transparent),
+    inset 0 -1px 0 color-mix(in srgb, #061018 24%, transparent),
+    0 18px 42px color-mix(in srgb, var(--color-accent) 44%, transparent),
+    0 0 0 1px color-mix(in srgb, #91cff9 26%, transparent);
+}
+
+.vantex-primary-button:active {
+  transform: translateY(1px) scale(0.99);
+}
+
+.vantex-primary-button::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  content: "";
+  background:
+    linear-gradient(115deg, transparent 18%, color-mix(in srgb, white 38%, transparent) 49%, transparent 72%);
+  transform: translateX(-120%);
+  transition: transform 620ms cubic-bezier(0.2, 0.75, 0.2, 1);
+}
+
+.vantex-primary-button:hover::before {
+  transform: translateX(120%);
+}
+
+.vantex-primary-button::after {
+  position: absolute;
+  z-index: -1;
+  width: 4.25rem;
+  height: 100%;
+  content: "";
+  right: 0;
+  top: 0;
+  background:
+    linear-gradient(135deg, color-mix(in srgb, white 18%, transparent), transparent 55%);
+  border-left: 1px solid color-mix(in srgb, white 16%, transparent);
+  clip-path: polygon(38% 0, 100% 0, 100% 100%, 38% 100%, 0 50%);
+  transition: transform 420ms ease, background 420ms ease;
+}
+
+.vantex-primary-button:hover::after {
+  background:
+    linear-gradient(135deg, color-mix(in srgb, white 28%, transparent), transparent 55%);
+  transform: translateX(-0.25rem);
+}
+
+.vantex-button-glow {
+  position: absolute;
+  z-index: -2;
+  width: 5.5rem;
+  height: 5.5rem;
+  border-radius: 999px;
+  left: -1.25rem;
+  background: color-mix(in srgb, white 34%, transparent);
+  filter: blur(22px);
+  opacity: 0.55;
+  animation: vantex-button-breathe 2.4s ease-in-out infinite;
+}
+
+.vantex-button-icon,
+.vantex-button-copy,
+.vantex-button-arrow {
+  position: relative;
+  z-index: 1;
+}
+
+.vantex-button-icon {
+  display: grid;
+  width: 2.5rem;
+  height: 2.5rem;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, white 38%, transparent);
+  background: color-mix(in srgb, white 18%, transparent);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, white 34%, transparent),
+    0 5px 16px color-mix(in srgb, #061018 18%, transparent);
+  clip-path: polygon(25% 0, 75% 0, 100% 25%, 100% 75%, 75% 100%, 25% 100%, 0 75%, 0 25%);
+  transition: transform 180ms ease;
+}
+
+.vantex-primary-button:hover .vantex-button-icon {
+  transform: rotate(-5deg) scale(1.06);
+}
+
+.vantex-button-copy {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  line-height: 1;
+}
+
+.vantex-button-label {
+  font-size: 0.9375rem;
+  font-weight: 700;
+}
+
+.vantex-button-detail {
+  margin-top: 0.38rem;
+  font-size: 0.625rem;
+  font-weight: 600;
+  letter-spacing: 0.105em;
+  opacity: 0.68;
+  text-transform: uppercase;
+}
+
+.vantex-button-arrow {
+  display: grid;
+  width: 2.15rem;
+  height: 2.15rem;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, white 32%, transparent);
+  background: color-mix(in srgb, white 12%, transparent);
+  clip-path: polygon(25% 0, 75% 0, 100% 25%, 100% 75%, 75% 100%, 25% 100%, 0 75%, 0 25%);
+  transition: transform 180ms ease, background 180ms ease;
+}
+
+.vantex-button-arrow span {
+  width: 0.75rem;
+  height: 1px;
+  background: currentColor;
+  position: relative;
+}
+
+.vantex-button-arrow span::after {
+  position: absolute;
+  width: 0.38rem;
+  height: 0.38rem;
+  border-top: 1px solid currentColor;
+  border-right: 1px solid currentColor;
+  content: "";
+  right: 0;
+  top: -0.18rem;
+  transform: rotate(45deg);
+}
+
+.vantex-primary-button:hover .vantex-button-arrow {
+  background: color-mix(in srgb, white 24%, transparent);
+  transform: translateX(3px) rotate(-3deg);
+}
+
+.vantex-primary-button.is-running {
+  border-color: color-mix(in srgb, white 16%, var(--color-down));
+  background:
+    linear-gradient(105deg, color-mix(in srgb, var(--color-down) 88%, #260708), #ed7068 58%, #b93d36);
+  color: #fff;
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, white 38%, transparent),
+    0 12px 30px color-mix(in srgb, var(--color-down) 28%, transparent);
+  animation: vantex-running-pulse 2s ease-in-out infinite;
+}
+
+@keyframes vantex-button-breathe {
+  0%,
+  100% {
+    opacity: 0.38;
+    transform: scale(0.88);
+  }
+  50% {
+    opacity: 0.72;
+    transform: scale(1.12);
+  }
+}
+
+@keyframes vantex-running-pulse {
+  0%,
+  100% {
+    box-shadow:
+      inset 0 1px 0 color-mix(in srgb, white 25%, transparent),
+      0 10px 28px color-mix(in srgb, var(--color-down) 24%, transparent);
+  }
+  50% {
+    box-shadow:
+      inset 0 1px 0 color-mix(in srgb, white 25%, transparent),
+      0 12px 34px color-mix(in srgb, var(--color-down) 38%, transparent);
+  }
+}
+
+.vantex-metric {
+  position: relative;
+  overflow: hidden;
+  background:
+    linear-gradient(145deg, color-mix(in srgb, var(--color-accent) 5%, var(--color-panel)), var(--color-panel));
+  transition: transform 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
+  animation: vantex-rise 520ms cubic-bezier(0.2, 0.75, 0.2, 1) both;
+}
+
+.vantex-metric:hover {
+  border-color: color-mix(in srgb, var(--color-accent) 45%, var(--color-line));
+  transform: translateY(-2px);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.18);
+}
+
+.vantex-metric-signal {
+  position: absolute;
+  width: 0.24rem;
+  height: 1.5rem;
+  border-radius: 999px;
+  right: 0.55rem;
+  top: 0.55rem;
+  background: color-mix(in srgb, var(--color-accent) 72%, transparent);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--color-accent) 55%, transparent);
+}
+
+.vantex-mobile-nav {
+  background: color-mix(in srgb, var(--color-panel) 94%, transparent);
+  box-shadow: 0 -12px 36px rgba(0, 0, 0, 0.24);
+}
+
+.vantex-mobile-nav a {
+  position: relative;
+  transition: color 180ms ease, background 180ms ease, transform 180ms ease;
+}
+
+.vantex-mobile-nav a[aria-current="page"] {
+  background: color-mix(in srgb, var(--color-accent) 12%, var(--color-raised));
+  color: var(--color-accent);
+  transform: translateY(-2px);
+}
+
+.vantex-mobile-nav a[aria-current="page"]::before {
+  position: absolute;
+  top: -0.5rem;
+  width: 1.25rem;
+  height: 2px;
+  border-radius: 999px;
+  content: "";
+  background: var(--color-accent);
+  box-shadow: 0 0 12px var(--color-accent);
+}
+
+@keyframes vantex-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes vantex-shimmer {
+  0%,
+  72% {
+    transform: translateX(-130%) rotate(-35deg);
+  }
+  88%,
+  100% {
+    transform: translateX(130%) rotate(-35deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vantex-header,
+  .vantex-overview,
+  .vantex-brand-mark::after,
+  .vantex-metric {
+    animation: none;
+  }
+
+  .vantex-primary-button,
+  .vantex-metric,
+  .vantex-mobile-nav a {
+    transition: none;
+  }
+
+  .vantex-button-glow,
+  .vantex-primary-button.is-running,
+  .vantex-market-live span,
+  .vantex-chart-grid,
+  .vantex-candle,
+  .vantex-chart-sweep,
+  .vantex-sma-line,
+  .vantex-candle-set,
+  .vantex-crosshair-x,
+  .vantex-crosshair-y {
+    animation: none;
+  }
+}
+
+.access-screen {
+  --color-desk: #090a0d;
+  --color-panel: #101115;
+  --color-raised: #171a20;
+  --color-line: #292d35;
+  --color-ink: #cdd1d8;
+  --color-mute: #8b9098;
+  --color-accent: #2e9ddd;
+  --color-on-accent: #ffffff;
+}
+
+.access-screen[data-theme="light"] {
+  --color-desk: #f5f7fa;
+  --color-panel: #ffffff;
+  --color-raised: #e8eef4;
+  --color-line: #c9d2dc;
+  --color-ink: #1b2733;
+  --color-mute: #687786;
+  --color-accent: #147dbe;
+  --color-on-accent: #ffffff;
+}
+
+.access-screen {
+  position: relative;
+  background:
+    radial-gradient(circle at 50% -8%, color-mix(in srgb, var(--color-accent) 17%, transparent), transparent 30rem),
+    linear-gradient(155deg, color-mix(in srgb, var(--color-desk) 96%, #07111d), var(--color-desk));
+}
+
+.access-screen::before {
+  position: fixed;
+  z-index: -1;
+  inset: 0;
+  content: "";
+  opacity: 0.34;
+  background-image:
+    linear-gradient(rgba(46, 157, 221, 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(46, 157, 221, 0.045) 1px, transparent 1px);
+  background-size: 34px 34px;
+  mask-image: radial-gradient(circle at 50% 18%, black, transparent 78%);
+  pointer-events: none;
+}
+
+.access-page-header {
+  position: relative;
+  overflow: hidden;
+  border-bottom: 1px solid color-mix(in srgb, var(--color-accent) 16%, var(--color-line));
+  background: color-mix(in srgb, var(--color-desk) 92%, transparent);
+  backdrop-filter: blur(12px);
+}
+
+.access-page-header::after {
+  position: absolute;
+  width: 11rem;
+  height: 11rem;
+  right: -8.5rem;
+  top: -8.5rem;
+  border: 1px solid color-mix(in srgb, var(--color-accent) 16%, transparent);
+  border-radius: 999px;
+  content: "";
+  pointer-events: none;
+}
+
+.access-page-header > * {
+  position: relative;
+  z-index: 1;
+}
+
+.access-brand-mark {
+  border: 1px solid color-mix(in srgb, var(--color-accent) 38%, var(--color-line));
+  background: #07101a;
+  box-shadow:
+    0 12px 30px color-mix(in srgb, var(--color-accent) 20%, transparent),
+    inset 0 1px 0 color-mix(in srgb, white 10%, transparent);
+}
+
+.access-header-copy {
+  padding-left: 0.05rem;
+}
+
+.access-header-kicker {
+  color: var(--color-accent);
+  font-size: 0.52rem;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  line-height: 1;
+}
+
+.access-header-status {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-top: 0.18rem;
+  color: var(--color-mute);
+  font-size: 0.52rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.access-header-status span {
+  width: 0.32rem;
+  height: 0.32rem;
+  border-radius: 999px;
+  background: var(--color-up);
+  box-shadow: 0 0 8px var(--color-up);
+}
+
+.access-theme-toggle {
+  background:
+    linear-gradient(145deg, color-mix(in srgb, var(--color-accent) 9%, var(--color-panel)), var(--color-panel));
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, white 5%, transparent),
+    0 8px 18px rgba(0, 0, 0, 0.18);
+  transition: transform 180ms ease, border-color 180ms ease;
+}
+
+.access-theme-toggle:hover {
+  border-color: var(--color-accent);
+  transform: translateY(-1px);
+}
+
+.access-page-main {
+  background-image:
+    linear-gradient(rgba(46, 157, 221, 0.025) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(46, 157, 221, 0.025) 1px, transparent 1px);
+  background-size: 32px 32px;
+  mask-image: linear-gradient(to bottom, black 0, black 88%, transparent 100%);
+}
+
+.access-intro {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--color-accent) 19%, var(--color-line));
+  border-radius: 1.25rem;
+  background:
+    linear-gradient(145deg, color-mix(in srgb, var(--color-accent) 11%, var(--color-panel)), var(--color-panel) 68%);
+  padding: 0.9rem 1rem;
+  box-shadow:
+    0 18px 42px rgba(0, 0, 0, 0.22),
+    inset 0 1px 0 color-mix(in srgb, white 5%, transparent);
+}
+
+.access-intro::after {
+  position: absolute;
+  width: 8rem;
+  height: 8rem;
+  right: -5.5rem;
+  top: -6.2rem;
+  border: 1px solid color-mix(in srgb, var(--color-accent) 18%, transparent);
+  border-radius: 999px;
+  content: "";
+}
+
+.access-intro p {
+  color: var(--color-accent);
+  font-size: 0.58rem;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.access-intro h2 {
+  margin-top: 0.22rem;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.access-intro span {
+  display: block;
+  margin-top: 0.28rem;
+  color: var(--color-mute);
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
+}
+
+.access-progress-rail {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.28rem;
+  margin-top: 0.72rem;
+}
+
+.access-progress-rail span {
+  height: 2px;
+  margin: 0;
+  border-radius: 999px;
+  background: var(--color-line);
+}
+
+.access-progress-rail span.is-active {
+  background: var(--color-accent);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--color-accent) 72%, transparent);
+}
+
+.access-feature-nav button {
+  background:
+    linear-gradient(145deg, color-mix(in srgb, var(--color-accent) 5%, var(--color-panel)), var(--color-panel));
+  box-shadow: inset 0 1px color-mix(in srgb, white 4%, transparent);
+}
+
+.access-feature-nav button:not(:disabled):hover {
+  border-color: color-mix(in srgb, var(--color-accent) 55%, var(--color-line));
+  transform: translateY(-1px);
+}
+
+.access-support-grid > div {
+  backdrop-filter: blur(8px);
+}
+
+.access-config-form {
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--color-accent) 16%, var(--color-line));
+  border-radius: 1.45rem;
+  background:
+    linear-gradient(145deg, color-mix(in srgb, var(--color-accent) 4%, var(--color-panel)), var(--color-panel) 72%);
+  padding: 1rem;
+  box-shadow:
+    0 22px 54px rgba(0, 0, 0, 0.24),
+    inset 0 1px 0 color-mix(in srgb, white 5%, transparent);
+}
+
+.access-config-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--color-accent) 14%, var(--color-line)) !important;
+}
+
+.access-config-heading p {
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.access-config-heading span {
+  display: block;
+  margin-top: 0.12rem;
+  color: var(--color-mute);
+  font-size: 0.58rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.access-config-heading strong {
+  display: grid;
+  width: 2.1rem;
+  height: 2.1rem;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, var(--color-accent) 32%, var(--color-line));
+  border-radius: 999px;
+  color: var(--color-accent);
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  box-shadow: 0 0 16px color-mix(in srgb, var(--color-accent) 12%, transparent);
+}
+
+.access-config-form > div,
+.access-config-form > fieldset {
+  border-bottom: 1px solid color-mix(in srgb, var(--color-line) 75%, transparent);
+  padding-bottom: 1rem;
+}
+
+.access-config-form > div:last-child,
+.access-config-form > fieldset:last-of-type {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.access-input-wrap {
+  display: flex;
+  min-height: 72px;
+  align-items: center;
+  gap: 1rem;
+  border: 1px solid var(--color-line);
+  border-radius: 1.125rem;
+  background: var(--color-panel);
+  padding: 0 1rem;
+  transition: border-color 150ms ease;
+}
+
+.access-input-wrap:focus-within {
+  border-color: var(--color-accent);
+}
+
+.access-submit {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, white 22%, var(--color-accent));
+  background: linear-gradient(105deg, #287ab9, #58adea);
+  color: #061018;
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, white 38%, transparent),
+    0 12px 30px color-mix(in srgb, var(--color-accent) 28%, transparent);
+  transition: transform 180ms ease, filter 180ms ease, box-shadow 180ms ease;
+}
+
+.access-submit::after {
+  position: absolute;
+  width: 8rem;
+  height: 100%;
+  content: "";
+  left: -9rem;
+  top: 0;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, white 28%, transparent), transparent);
+  transform: skewX(-18deg);
+  transition: left 560ms ease;
+}
+
+.access-submit:hover:not(:disabled) {
+  filter: brightness(1.06);
+  transform: translateY(-2px);
+  box-shadow: 0 16px 38px color-mix(in srgb, var(--color-accent) 38%, transparent);
+}
+
+.access-submit:hover:not(:disabled)::after {
+  left: 110%;
+}
+
+.access-windows-guide {
+  background:
+    radial-gradient(circle at 85% 0%, color-mix(in srgb, var(--color-accent) 12%, transparent), transparent 16rem),
+    var(--color-desk);
+  animation: access-guide-enter 260ms cubic-bezier(0.2, 0.75, 0.2, 1) both;
+}
+
+.access-windows-guide-head {
+  background: color-mix(in srgb, var(--color-panel) 88%, transparent);
+}
+
+.access-windows-guide-steps {
+  position: relative;
+  display: grid;
+  gap: 0.15rem;
+}
+
+.access-windows-guide-step {
+  display: flex;
+  gap: 0.8rem;
+  padding: 0.75rem 0;
+}
+
+.access-windows-guide-icon {
+  display: grid;
+  width: 2.55rem;
+  height: 2.55rem;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, var(--color-accent) 32%, var(--color-line));
+  border-radius: 0.85rem;
+  background: color-mix(in srgb, var(--color-accent) 10%, var(--color-panel));
+  color: var(--color-accent);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.18);
+}
+
+.access-windows-guide-step h3 {
+  font-size: 0.98rem;
+  font-weight: 700;
+}
+
+.access-windows-guide-step p {
+  margin-top: 0.28rem;
+  color: var(--color-mute);
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
+.access-windows-guide-step kbd {
+  min-width: 2.15rem;
+  border: 1px solid color-mix(in srgb, var(--color-accent) 32%, var(--color-line));
+  border-radius: 0.38rem;
+  background: var(--color-raised);
+  padding: 0.12rem 0.38rem;
+  color: var(--color-accent);
+  text-align: center;
+  font-family: inherit;
+  font-size: 0.68rem;
+  box-shadow: inset 0 -2px 0 color-mix(in srgb, black 22%, transparent);
+}
+
+.access-windows-guide-button {
+  width: 100%;
+  min-height: 3.25rem;
+  border: 1px solid color-mix(in srgb, white 22%, var(--color-accent));
+  border-radius: 1rem;
+  background: linear-gradient(105deg, #287ab9, #58adea);
+  color: #061018;
+  font-size: 1rem;
+  font-weight: 700;
+  box-shadow: 0 12px 28px color-mix(in srgb, var(--color-accent) 24%, transparent);
+}
+
+@keyframes access-guide-enter {
+  from {
+    opacity: 0;
+    transform: translateY(28px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.vantex-login-shell {
+  position: relative;
+  isolation: isolate;
+  background:
+    radial-gradient(circle at 50% 12%, color-mix(in srgb, var(--color-accent) 18%, transparent), transparent 34rem),
+    linear-gradient(145deg, #070b11, var(--color-desk) 58%, #0d1722);
+}
+
+.vantex-login-shell::before {
+  position: absolute;
+  z-index: -2;
+  inset: 0;
+  content: "";
+  opacity: 0.28;
+  background-image:
+    linear-gradient(rgba(61, 143, 214, 0.055) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(61, 143, 214, 0.055) 1px, transparent 1px);
+  background-size: 28px 28px;
+  mask-image: radial-gradient(circle at 50% 45%, black, transparent 72%);
+}
+
+.vantex-login-orbit {
+  position: absolute;
+  z-index: -1;
+  width: 24rem;
+  height: 24rem;
+  border: 1px solid color-mix(in srgb, var(--color-accent) 14%, transparent);
+  border-radius: 999px;
+  pointer-events: none;
+  animation: vantex-login-orbit 18s linear infinite;
+}
+
+.vantex-login-orbit::before {
+  position: absolute;
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 999px;
+  content: "";
+  right: 3.4rem;
+  top: 2.8rem;
+  background: var(--color-accent);
+  box-shadow: 0 0 14px var(--color-accent);
+}
+
+.vantex-login-orbit-one {
+  transform: rotate(18deg) scale(0.82);
+}
+
+.vantex-login-orbit-two {
+  width: 18rem;
+  height: 18rem;
+  animation-direction: reverse;
+  animation-duration: 14s;
+  opacity: 0.65;
+}
+
+.vantex-login-card {
+  border-color: color-mix(in srgb, var(--color-accent) 24%, var(--color-line));
+  background:
+    linear-gradient(145deg, color-mix(in srgb, var(--color-accent) 6%, var(--color-panel)), var(--color-panel) 68%);
+  box-shadow:
+    0 28px 80px rgba(0, 0, 0, 0.46),
+    inset 0 1px 0 color-mix(in srgb, white 5%, transparent);
+  animation: vantex-login-enter 620ms cubic-bezier(0.2, 0.75, 0.2, 1) both;
+}
+
+.vantex-login-card-glow {
+  position: absolute;
+  width: 15rem;
+  height: 15rem;
+  right: -10rem;
+  top: -11rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-accent) 18%, transparent);
+  filter: blur(32px);
+  pointer-events: none;
+}
+
+.vantex-login-brand {
+  display: grid;
+  width: 2.65rem;
+  height: 2.65rem;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, var(--color-accent) 42%, transparent);
+  border-radius: 0.85rem;
+  background:
+    linear-gradient(145deg, color-mix(in srgb, var(--color-accent) 28%, transparent), transparent);
+  color: var(--color-accent);
+  box-shadow: 0 10px 25px color-mix(in srgb, var(--color-accent) 14%, transparent);
+}
+
+.vantex-login-status {
+  display: flex;
+  min-height: 3rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+  border: 1px solid var(--color-line);
+  border-radius: 0.8rem;
+  background: var(--color-desk);
+  color: var(--color-mute);
+  font-size: 0.875rem;
+}
+
+.vantex-login-field {
+  display: block;
+}
+
+.vantex-login-field span {
+  display: block;
+  margin-bottom: 0.42rem;
+  color: var(--color-mute);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.vantex-login-field input {
+  width: 100%;
+  min-height: 3.15rem;
+  border: 1px solid color-mix(in srgb, var(--color-accent) 12%, var(--color-line));
+  border-radius: 0.78rem;
+  background:
+    linear-gradient(145deg, color-mix(in srgb, var(--color-accent) 3%, var(--color-desk)), var(--color-desk));
+  padding: 0 0.85rem;
+  color: var(--color-ink);
+  outline: none;
+  transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+}
+
+.vantex-login-field input:focus {
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent) 13%, transparent);
+  transform: translateY(-1px);
+}
+
+.vantex-login-submit {
+  display: flex;
+  width: 100%;
+  min-height: 3.25rem;
+  align-items: center;
+  justify-content: space-between;
+  border: 1px solid color-mix(in srgb, white 22%, var(--color-accent));
+  border-radius: 0.82rem;
+  background: linear-gradient(105deg, #287ab9, #58adea);
+  padding: 0 0.9rem 0 1.1rem;
+  color: #061018;
+  font-size: 0.875rem;
+  font-weight: 700;
+  box-shadow: 0 12px 28px color-mix(in srgb, var(--color-accent) 22%, transparent);
+  transition: transform 180ms ease, filter 180ms ease, box-shadow 180ms ease;
+}
+
+.vantex-login-submit:hover {
+  filter: brightness(1.06);
+  transform: translateY(-2px);
+  box-shadow: 0 16px 34px color-mix(in srgb, var(--color-accent) 32%, transparent);
+}
+
+.vantex-login-submit:active {
+  transform: translateY(1px) scale(0.99);
+}
+
+.vantex-login-spinner {
+  width: 1rem;
+  height: 1rem;
+  border: 2px solid color-mix(in srgb, currentColor 28%, transparent);
+  border-top-color: currentColor;
+  border-radius: 999px;
+  animation: vantex-login-spin 800ms linear infinite;
+}
+
+.vantex-login-trust {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  color: var(--color-mute);
+  font-size: 0.58rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.vantex-login-trust i {
+  width: 1px;
+  height: 0.75rem;
+  margin: 0 0.25rem;
+  background: var(--color-line);
+}
+
+@keyframes vantex-login-enter {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes vantex-login-orbit {
+  to {
+    transform: rotate(378deg) scale(0.82);
+  }
+}
+
+@keyframes vantex-login-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vantex-login-card,
+  .vantex-login-orbit,
+  .vantex-login-spinner {
+    animation: none;
+  }
+}
+
 @keyframes quote-up {
   from {
     background: var(--color-up);
