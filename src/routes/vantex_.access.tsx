@@ -150,29 +150,60 @@ function AccessCodeScreen() {
       </header>
 
       <main className="access-page-main space-y-5 px-5 pb-36 pt-5">
-        <section className="access-intro">
-          <p>Access configuration</p>
-          <h2>Prepare your trading environment</h2>
-          <span>01 / Broker & platform setup</span>
-          <div className="access-progress-rail" aria-label="Setup progress">
+        <section aria-labelledby="access-intro-title" className="access-intro">
+          <div className="access-intro-topline">
+            <p>Access configuration</p>
+            <span className="access-intro-secure">
+              <LockKeyhole aria-hidden="true" className="size-3" />
+              Secure gateway
+            </span>
+          </div>
+          <h2 id="access-intro-title">Build your trading profile</h2>
+          <p className="access-intro-description">
+            Choose your broker, platform, and device to continue.
+          </p>
+          <div className="access-intro-step">
+            <span>Step 01 / Broker &amp; platform</span>
+            <strong>01 <span>/ 03</span></strong>
+          </div>
+          <div
+            className="access-progress-rail"
+            aria-label="Setup progress: step 1 of 3"
+          >
             <span className="is-active" />
             <span />
             <span />
           </div>
         </section>
-        <nav aria-label="Dashboard sections, available after access" className="access-feature-nav grid grid-cols-3 gap-2">
-          {["Strategy settings", "Position control", "Live overview"].map((item) => (
-            <button
-              className="min-h-[50px] whitespace-nowrap rounded-2xl border border-accent/60 bg-panel px-1 text-center text-[11px] font-medium text-ink sm:px-2 sm:text-sm"
-              disabled
-              key={item}
-              title="Available after access"
-              type="button"
-            >
-              {item}
-            </button>
-          ))}
-        </nav>
+        <section
+          aria-label="VANTEX workspace modules"
+          className="access-feature-section"
+        >
+          <div className="access-feature-heading">
+            <span>Workspace modules</span>
+            <span>After access</span>
+          </div>
+          <nav
+            aria-label="Dashboard sections, available after access"
+            className="access-feature-nav grid grid-cols-3 gap-2"
+          >
+            {["Strategy settings", "Position control", "Live overview"].map((item) => (
+              <button
+                className="access-feature-card"
+                disabled
+                key={item}
+                title="Available after access"
+                type="button"
+              >
+                <span className="access-feature-lock">
+                  <LockKeyhole aria-hidden="true" className="size-3" />
+                  Locked
+                </span>
+                <span className="access-feature-label">{item}</span>
+              </button>
+            ))}
+          </nav>
+        </section>
 
         <div aria-label="Support channels" className="access-support-grid grid grid-cols-2 gap-3">
           <a
