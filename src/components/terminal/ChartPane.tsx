@@ -353,8 +353,10 @@ export function ChartPane({
     if (!ctx) return;
     const nativeDpr = window.devicePixelRatio || 1;
     const dpr = chrome === "phone" ? Math.min(Math.max(nativeDpr, 2), 3) : Math.min(nativeDpr, 2);
-    canvas.width = Math.floor(size.width * dpr);
-    canvas.height = Math.floor(size.height * dpr);
+    const pixelWidth = Math.floor(size.width * dpr);
+    const pixelHeight = Math.floor(size.height * dpr);
+    if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
+    if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     geoRef.current = drawChart({
       ctx,

@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { memo, useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import type { CSSProperties } from "react";
 import {
   ArrowDownRight,
@@ -36,7 +36,7 @@ import {
   BROKER_OPTIONS,
   BROKER_SERVER_PRESETS,
 } from "@/lib/terminal/brokers";
-import type { Quote, Side } from "@/lib/terminal/types";
+import type { Position, Quote, Side } from "@/lib/terminal/types";
 
 const DEFAULT_LOT_SIZE = "0.01";
 const SIMULATED_WIN_PERCENT = `${Math.round(SIMULATED_WIN_PROBABILITY * 100)}%`;
@@ -132,7 +132,6 @@ function money(value: number): string {
 }
 
 export function VantexBot() {
-  useMarketRev();
   const activeSection = useSyncExternalStore(
     (onStoreChange) => {
       window.addEventListener("hashchange", onStoreChange);
@@ -169,13 +168,6 @@ export function VantexBot() {
   const [actionPending, setActionPending] = useState(false);
   const [commandError, setCommandError] = useState("");
   const [uiEvents, setUiEvents] = useState<ActivityItem[]>([]);
-  const [aiAnalysis, setAiAnalysis] = useState<AiAnalysis | null>(null);
-  const [aiLoading, setAiLoading] = useState(false);
-  const [aiError, setAiError] = useState("");
-  const [quoteTrail, setQuoteTrail] = useState<{ symbol: string; values: number[] }>({
-    symbol: "",
-    values: [],
-  });
   const running = bot.running;
   const status = cleanLegacyDisplayCopy(commandError || bot.status);
   const events = [...uiEvents, ...bot.events]
@@ -188,24 +180,12 @@ export function VantexBot() {
     winRate: bot.closes > 0 ? `${((bot.wins / bot.closes) * 100).toFixed(1)}%` : "—",
   };
 
-  const quote = market.quotes[symbol];
-  const quoteMid = quote ? (quote.bid + quote.ask) / 2 : null;
-  const selectedSpec = getSymbol(symbol);
-  const liveQuoteAvailable = hasFreshLiveQuote(symbol);
-  const signal = liveQuoteAvailable
-    ? momentumSignal(quote, bot.lastObservedMid)
-    : { side: null, reason: liveQuoteWaitReason(symbol) };
   const orderVolume = normalizeVolume(Number(lotSize));
   const positionLimitValue = Number(positionLimit);
   const validPositionLimit =
     Number.isSafeInteger(positionLimitValue) &&
     positionLimitValue >= 1 &&
     positionLimitValue <= MAX_VANTEX_POSITION_LIMIT;
-  const metrics = accountMetrics(positions, market.quotes, balance, leverage);
-  const currentPrice =
-    liveQuoteAvailable && quote && selectedSpec
-      ? formatPrice((quote.bid + quote.ask) / 2, selectedSpec.digits)
-      : "\u2014";
   const brokerDetailsEntered =
     selectedBroker !== "" &&
     brokerFieldsEntered.login &&
@@ -234,22 +214,20 @@ export function VantexBot() {
   }, [hydrated, bot.running, bot.symbol, bot.volume, configuredPositionLimit]);
 
   useEffect(() => {
-    setAiAnalysis(null);
-    setAiError("");
-  }, [symbol]);
-
-  useEffect(() => {
-    if (!liveQuoteAvailable || quoteMid === null) return;
-    setQuoteTrail((current) => {
-      const values = current.symbol === symbol ? current.values : [];
-      if (values.at(-1) === quoteMid) return current;
-      return { symbol, values: [...values, quoteMid].slice(-32) };
-    });
-  }, [liveQuoteAvailable, quoteMid, symbol]);
-
-  useEffect(() => {
     window.scrollTo(0, 0);
   }, [activeSection]);
+
+  const recordAnalysis = useCallback((analysis: AiAnalysis) => {
+    setUiEvents((current) =>
+      [
+        {
+          time: Date.now(),
+          text: `Grok snapshot - ${analysis.direction.toUpperCase()} - ${analysis.summary}`,
+        },
+        ...current,
+      ].slice(0, 6),
+    );
+  }, []);
 
   const startBot = async () => {
     if (brokerConnectionState !== "connected") {
@@ -288,40 +266,6 @@ export function VantexBot() {
       setCommandError(error instanceof Error ? error.message : "Unable to stop the bot.");
     } finally {
       setActionPending(false);
-    }
-  };
-
-  const analyzeWithGrok = async () => {
-    if (!quote || !liveQuoteAvailable) {
-      setAiError(liveQuoteWaitReason(symbol));
-      return;
-    }
-    setAiLoading(true);
-    setAiError("");
-    try {
-      const analysis = await requestVantexAnalysis({
-        data: {
-          symbol,
-          bid: quote.bid,
-          ask: quote.ask,
-          dayChangePercent: quote.dayChangePercent,
-        },
-      });
-      setAiAnalysis(analysis);
-      setUiEvents((current) =>
-        [
-          {
-            time: Date.now(),
-            text: `Grok snapshot - ${analysis.direction.toUpperCase()} - ${analysis.summary}`,
-          },
-          ...current,
-        ].slice(0, 6),
-      );
-    } catch (error) {
-      setAiError(error instanceof Error ? error.message : "Could not reach Grok analysis.");
-      setAiAnalysis(null);
-    } finally {
-      setAiLoading(false);
     }
   };
 
@@ -578,19 +522,11 @@ export function VantexBot() {
                 <span>Account overview</span>
                 <span>Live</span>
               </div>
-              <div
-                aria-label="Shared account summary"
-                className="mt-2 grid grid-cols-2 gap-2.5 sm:grid-cols-4"
-              >
-                <Metric label="Balance" value={money(balance)} />
-                <Metric label="Equity" value={money(metrics.equity)} />
-                <Metric
-                  label="Floating P/L"
-                  value={money(metrics.floating)}
-                  tone={metrics.floating >= 0 ? "up" : "down"}
-                />
-                <Metric label="Free margin" value={money(metrics.free)} />
-              </div>
+              <VantexAccountOverview
+                balance={balance}
+                leverage={leverage}
+                positions={positions}
+              />
             </section>
           </div>
 
@@ -889,85 +825,11 @@ export function VantexBot() {
                   </div>
                 </div>
 
-                <div className="mt-4 grid grid-cols-2 gap-3">
-                  <div className="rounded-xl bg-desk p-4">
-                    <p className="text-xs uppercase tracking-wide text-mute">Current price</p>
-                    <p className="mt-2 font-mono text-lg tabular-nums">{currentPrice}</p>
-                  </div>
-                  <div className="rounded-xl bg-desk p-4">
-                    <p className="text-xs uppercase tracking-wide text-mute">Signal</p>
-                    <p
-                      className={`mt-2 font-semibold ${signal.side === "buy" ? "text-up" : signal.side === "sell" ? "text-down" : "text-ink"}`}
-                    >
-                      {signal.side ? signal.side.toUpperCase() : "WAIT"}
-                    </p>
-                    <p className="mt-1 text-xs leading-5 text-mute">{signal.reason}</p>
-                  </div>
-                </div>
-
-                <QuoteTrail
-                  digits={selectedSpec?.digits ?? 5}
-                  live={liveQuoteAvailable}
+                <VantexStrategyLivePanel
+                  lastObservedMid={bot.lastObservedMid}
+                  onAnalysis={recordAnalysis}
                   symbol={symbol}
-                  values={quoteTrail.symbol === symbol ? quoteTrail.values : []}
                 />
-
-                <div
-                  className={`mt-3 rounded-lg border px-3 py-2 text-xs ${liveQuoteAvailable ? "border-up/30 bg-up/5 text-up" : "border-line bg-raised text-mute"}`}
-                  role="status"
-                >
-                  {liveQuoteAvailable
-                    ? `Live ${market.feedStatus.source} quotes · ${symbol}`
-                    : liveQuoteWaitReason(symbol)}
-                </div>
-
-                <div className="mt-3 rounded-xl border border-accent/25 bg-accent/5 p-4">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <p className="text-sm font-medium">Grok market snapshot</p>
-                      <p className="mt-1 text-xs text-mute">
-                        On-demand analysis only · never triggers automatically
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      className="min-h-11 rounded-lg border border-accent/40 px-3 text-sm font-medium text-accent disabled:cursor-not-allowed disabled:opacity-50"
-                      disabled={!liveQuoteAvailable || aiLoading}
-                      onClick={analyzeWithGrok}
-                    >
-                      {aiLoading ? "Analyzing…" : "Analyze with Grok"}
-                    </button>
-                  </div>
-                  {aiAnalysis ? (
-                    <div className="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-lg bg-desk p-3">
-                      <span
-                        className={`rounded px-2 py-1 text-xs font-semibold ${
-                          aiAnalysis.direction === "buy"
-                            ? "bg-up/15 text-up"
-                            : aiAnalysis.direction === "sell"
-                              ? "bg-down/15 text-down"
-                              : "bg-raised text-mute"
-                        }`}
-                      >
-                        {aiAnalysis.direction.toUpperCase()}
-                      </span>
-                      <p className="text-sm leading-5">
-                        {cleanLegacyDisplayCopy(aiAnalysis.summary)}
-                      </p>
-                      <p className="col-start-2 text-xs capitalize text-mute">
-                        {aiAnalysis.confidence} confidence
-                      </p>
-                    </div>
-                  ) : aiError ? (
-                    <p className="mt-3 text-xs leading-5 text-down" role="alert">
-                      {aiError}
-                    </p>
-                  ) : (
-                    <p className="mt-3 text-xs leading-5 text-mute">
-                      Request a short assessment of the current bid, ask, and daily direction.
-                    </p>
-                  )}
-                </div>
 
                 <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
                   <RunStat label="Wins" value={String(runStats.wins)} />
@@ -984,37 +846,7 @@ export function VantexBot() {
             <div hidden={activeSection !== "positions"}>
               <section id="positions" className="vantex-section-panel rounded-2xl border border-line bg-panel p-5">
                 <h2 className="text-lg font-semibold">Open positions</h2>
-                {positions.length === 0 ? (
-                  <div className="mt-4 rounded-xl border border-dashed border-line p-5 text-center">
-                    <p className="font-medium">No open positions</p>
-                  </div>
-                ) : (
-                  <ul className="mt-4 divide-y divide-line">
-                    {positions.map((position) => (
-                      <li
-                        key={position.ticket}
-                        className="flex items-center justify-between gap-3 py-3 first:pt-0"
-                      >
-                        <div className="min-w-0">
-                          <p className="font-medium">
-                            {position.symbol}{" "}
-                            <span className={position.side === "buy" ? "text-up" : "text-down"}>
-                              {position.side.toUpperCase()}
-                            </span>
-                          </p>
-                          <p className="mt-1 truncate text-xs text-mute">
-                            {position.volume.toFixed(2)} lots ·{" "}
-                            {position.comment.startsWith("Vantex") ? "Vantex" : "Manual"} · #
-                            {position.ticket}
-                          </p>
-                        </div>
-                        <p className="shrink-0 font-mono text-sm tabular-nums">
-                          {money(floatingOf(position, market.quotes))}
-                        </p>
-                      </li>
-                    ))}
-                  </ul>
-                )}
+                <VantexOpenPositions positions={positions} />
               </section>
             </div>
           </div>
@@ -1077,6 +909,227 @@ export function VantexBot() {
     </div>
   );
 }
+
+const VantexAccountOverview = memo(function VantexAccountOverview({
+  balance,
+  leverage,
+  positions,
+}: {
+  balance: number;
+  leverage: number;
+  positions: Position[];
+}) {
+  useMarketRev();
+  const metrics = accountMetrics(positions, market.quotes, balance, leverage);
+
+  return (
+    <div aria-label="Shared account summary" className="mt-2 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+      <Metric label="Balance" value={money(balance)} />
+      <Metric label="Equity" value={money(metrics.equity)} />
+      <Metric
+        label="Floating P/L"
+        value={money(metrics.floating)}
+        tone={metrics.floating >= 0 ? "up" : "down"}
+      />
+      <Metric label="Free margin" value={money(metrics.free)} />
+    </div>
+  );
+});
+
+const VantexStrategyLivePanel = memo(function VantexStrategyLivePanel({
+  lastObservedMid,
+  onAnalysis,
+  symbol,
+}: {
+  lastObservedMid: number | null;
+  onAnalysis: (analysis: AiAnalysis) => void;
+  symbol: string;
+}) {
+  useMarketRev();
+  const [quoteTrail, setQuoteTrail] = useState<{ symbol: string; values: number[] }>({
+    symbol: "",
+    values: [],
+  });
+  const [aiAnalysis, setAiAnalysis] = useState<AiAnalysis | null>(null);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiError, setAiError] = useState("");
+  const quote = market.quotes[symbol];
+  const quoteMid = quote ? (quote.bid + quote.ask) / 2 : null;
+  const selectedSpec = getSymbol(symbol);
+  const liveQuoteAvailable = hasFreshLiveQuote(symbol);
+  const signal = liveQuoteAvailable
+    ? momentumSignal(quote, lastObservedMid)
+    : { side: null, reason: liveQuoteWaitReason(symbol) };
+  const currentPrice =
+    liveQuoteAvailable && quote && selectedSpec
+      ? formatPrice((quote.bid + quote.ask) / 2, selectedSpec.digits)
+      : "\u2014";
+
+  useEffect(() => {
+    setAiAnalysis(null);
+    setAiError("");
+  }, [symbol]);
+
+  useEffect(() => {
+    if (!liveQuoteAvailable || quoteMid === null) return;
+    setQuoteTrail((current) => {
+      const values = current.symbol === symbol ? current.values : [];
+      if (values.at(-1) === quoteMid) return current;
+      return { symbol, values: [...values, quoteMid].slice(-32) };
+    });
+  }, [liveQuoteAvailable, quoteMid, symbol]);
+
+  const analyzeWithGrok = async () => {
+    if (!quote || !liveQuoteAvailable) {
+      setAiError(liveQuoteWaitReason(symbol));
+      return;
+    }
+    setAiLoading(true);
+    setAiError("");
+    try {
+      const analysis = await requestVantexAnalysis({
+        data: {
+          symbol,
+          bid: quote.bid,
+          ask: quote.ask,
+          dayChangePercent: quote.dayChangePercent,
+        },
+      });
+      setAiAnalysis(analysis);
+      onAnalysis(analysis);
+    } catch (error) {
+      setAiError(error instanceof Error ? error.message : "Could not reach Grok analysis.");
+      setAiAnalysis(null);
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
+  return (
+    <>
+      <div className="mt-4 grid grid-cols-2 gap-3">
+        <div className="rounded-xl bg-desk p-4">
+          <p className="text-xs uppercase tracking-wide text-mute">Current price</p>
+          <p className="mt-2 font-mono text-lg tabular-nums">{currentPrice}</p>
+        </div>
+        <div className="rounded-xl bg-desk p-4">
+          <p className="text-xs uppercase tracking-wide text-mute">Signal</p>
+          <p
+            className={`mt-2 font-semibold ${signal.side === "buy" ? "text-up" : signal.side === "sell" ? "text-down" : "text-ink"}`}
+          >
+            {signal.side ? signal.side.toUpperCase() : "WAIT"}
+          </p>
+          <p className="mt-1 text-xs leading-5 text-mute">{signal.reason}</p>
+        </div>
+      </div>
+
+      <QuoteTrail
+        digits={selectedSpec?.digits ?? 5}
+        live={liveQuoteAvailable}
+        symbol={symbol}
+        values={quoteTrail.symbol === symbol ? quoteTrail.values : []}
+      />
+
+      <div
+        className={`mt-3 rounded-lg border px-3 py-2 text-xs ${liveQuoteAvailable ? "border-up/30 bg-up/5 text-up" : "border-line bg-raised text-mute"}`}
+        role="status"
+      >
+        {liveQuoteAvailable
+          ? `Live ${market.feedStatus.source} quotes · ${symbol}`
+          : liveQuoteWaitReason(symbol)}
+      </div>
+
+      <div className="mt-3 rounded-xl border border-accent/25 bg-accent/5 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-sm font-medium">Grok market snapshot</p>
+            <p className="mt-1 text-xs text-mute">
+              On-demand analysis only · never triggers automatically
+            </p>
+          </div>
+          <button
+            type="button"
+            className="min-h-11 rounded-lg border border-accent/40 px-3 text-sm font-medium text-accent disabled:cursor-not-allowed disabled:opacity-50"
+            disabled={!liveQuoteAvailable || aiLoading}
+            onClick={analyzeWithGrok}
+          >
+            {aiLoading ? "Analyzing…" : "Analyze with Grok"}
+          </button>
+        </div>
+        {aiAnalysis ? (
+          <div className="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-lg bg-desk p-3">
+            <span
+              className={`rounded px-2 py-1 text-xs font-semibold ${
+                aiAnalysis.direction === "buy"
+                  ? "bg-up/15 text-up"
+                  : aiAnalysis.direction === "sell"
+                    ? "bg-down/15 text-down"
+                    : "bg-raised text-mute"
+              }`}
+            >
+              {aiAnalysis.direction.toUpperCase()}
+            </span>
+            <p className="text-sm leading-5">{cleanLegacyDisplayCopy(aiAnalysis.summary)}</p>
+            <p className="col-start-2 text-xs capitalize text-mute">
+              {aiAnalysis.confidence} confidence
+            </p>
+          </div>
+        ) : aiError ? (
+          <p className="mt-3 text-xs leading-5 text-down" role="alert">
+            {aiError}
+          </p>
+        ) : (
+          <p className="mt-3 text-xs leading-5 text-mute">
+            Request a short assessment of the current bid, ask, and daily direction.
+          </p>
+        )}
+      </div>
+    </>
+  );
+});
+
+const VantexOpenPositions = memo(function VantexOpenPositions({
+  positions,
+}: {
+  positions: Position[];
+}) {
+  useMarketRev();
+
+  if (positions.length === 0) {
+    return (
+      <div className="mt-4 rounded-xl border border-dashed border-line p-5 text-center">
+        <p className="font-medium">No open positions</p>
+      </div>
+    );
+  }
+
+  return (
+    <ul className="mt-4 divide-y divide-line">
+      {positions.map((position) => (
+        <li
+          key={position.ticket}
+          className="flex items-center justify-between gap-3 py-3 first:pt-0"
+        >
+          <div className="min-w-0">
+            <p className="font-medium">
+              {position.symbol}{" "}
+              <span className={position.side === "buy" ? "text-up" : "text-down"}>
+                {position.side.toUpperCase()}
+              </span>
+            </p>
+            <p className="mt-1 truncate text-xs text-mute">
+              {position.volume.toFixed(2)} lots ·{" "}
+              {position.comment.startsWith("Vantex") ? "Vantex" : "Manual"} · #{position.ticket}
+            </p>
+          </div>
+          <p className="shrink-0 font-mono text-sm tabular-nums">
+            {money(floatingOf(position, market.quotes))}
+          </p>
+        </li>
+      ))}
+    </ul>
+  );
+});
 
 function Metric({ label, value, tone }: { label: string; value: string; tone?: "up" | "down" }) {
   return (

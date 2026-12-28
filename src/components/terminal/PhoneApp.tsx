@@ -38,6 +38,7 @@ import {
   useEffect,
   useRef,
   useState,
+  type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { ChartPane } from "@/components/terminal/ChartPane";
@@ -55,6 +56,7 @@ import {
   type Indicators,
   type MobilePane,
   type PaperFundsDirection,
+  type Position,
   type Timeframe,
 } from "@/lib/terminal/types";
 
@@ -319,6 +321,71 @@ function feedBadgeText(feed = market.feedStatus): string {
   return feed.source === "FBS MT5" ? (feed.connected ? "FBS" : "OFF") : "SIM";
 }
 
+const PhoneFloatingPnl = memo(function PhoneFloatingPnl({
+  variant,
+}: {
+  variant: "header" | "navigation";
+}) {
+  useMarketRev();
+  const positions = useTerminal((s) => s.positions);
+  const balance = useTerminal((s) => s.balance);
+  const leverage = useTerminal((s) => s.leverage);
+  const hydrated = useTerminal((s) => s.hydrated);
+  const floating = hydrated ? accountMetrics(positions, market.quotes, balance, leverage).floating : 0;
+
+  if (variant === "header") {
+    if (!hydrated || positions.length === 0) return null;
+    return (
+      <p
+        className={`mt-0.5 truncate text-base font-bold leading-5 tabular-nums ${floating >= 0 ? "text-accent" : "text-down"}`}
+      >
+        <CountedText value={floating} initialValue={0} format={mt5Money} /> USD
+      </p>
+    );
+  }
+
+  const flat = Math.abs(floating) < 0.005;
+  return (
+    <span
+      className={`rounded-full px-2 py-0.5 text-[13px] font-semibold leading-none ${flat ? "bg-line text-mute" : floating > 0 ? "bg-[#eaf2fb] text-accent" : "bg-[#fbeeed] text-down"}`}
+    >
+      {hydrated ? (
+        <CountedText value={floating} initialValue={0} format={mt5Money} />
+      ) : (
+        "0.00"
+      )}
+    </span>
+  );
+});
+
+const PhoneFeedNotice = memo(function PhoneFeedNotice() {
+  useMarketRev();
+  const feed = market.feedStatus;
+
+  if (feed.source === "simulated" && feed.error) {
+    return (
+      <div
+        role="status"
+        className="shrink-0 border-b border-[#f0dfc0] bg-[#fff8e9] px-3 py-1.5 text-[11px] leading-4 text-[#805d29]"
+        title={feed.error}
+      >
+        Biquote unavailable — showing indicative prices
+      </div>
+    );
+  }
+  if (feed.source === "Biquote" && feed.error && feed.unavailable.length === 0) {
+    return (
+      <div
+        role="status"
+        className="shrink-0 border-b border-[#f0dfc0] bg-[#fff8e9] px-3 py-1.5 text-[11px] leading-4 text-[#805d29]"
+      >
+        {feed.error}
+      </div>
+    );
+  }
+  return null;
+});
+
 function BigPrice({ value, digits, up }: { value: number; digits: number; up: boolean }) {
   const text = formatPrice(useAnimatedNumber(value), digits);
   const head = text.slice(0, -1);
@@ -342,17 +409,12 @@ function PriceDigits({ value, digits }: { value: number; digits: number }) {
 }
 
 export function PhoneApp() {
-  const rev = useMarketRev();
   const storedPane = useTerminal((s) => s.mobilePane);
   const setMobilePane = useTerminal((s) => s.setMobilePane);
   const symbol = useTerminal((s) => s.symbol);
   const selectSymbol = useTerminal((s) => s.selectSymbol);
   const openDialog = useTerminal((s) => s.openDialog);
   const toast = useTerminal((s) => s.toast);
-  const book = useTerminal((s) => s.positions);
-  const balance = useTerminal((s) => s.balance);
-  const leverage = useTerminal((s) => s.leverage);
-  const hydrated = useTerminal((s) => s.hydrated);
   const messages = useTerminal((s) => s.journal.length);
   const [menu, setMenu] = useState(false);
   const [search, setSearch] = useState(false);
@@ -372,8 +434,6 @@ export function PhoneApp() {
   const screenTapOriginRef = useRef<{ x: number; y: number } | null>(null);
   const screenTapMovedRef = useRef(false);
   const pane = asPane(storedPane);
-  const feed = market.feedStatus;
-  const floating = hydrated ? accountMetrics(book, market.quotes, balance, leverage).floating : 0;
 
   useEffect(() => {
     if (pane !== "chart") setRadialMenuOpen(false);
@@ -435,13 +495,7 @@ export function PhoneApp() {
           className={`min-w-0 flex-1 ${pane === "trade" ? "" : "py-2"} ${pane === "quotes" ? "flex items-center gap-2" : ""}`}
         >
           <h1 className="truncate text-[14px] font-normal leading-[18px]">{titles[pane]}</h1>
-          {pane === "trade" && hydrated && book.length > 0 ? (
-            <p
-              className={`mt-0.5 truncate text-base font-bold leading-5 tabular-nums ${floating >= 0 ? "text-accent" : "text-down"}`}
-            >
-              <CountedText value={floating} initialValue={0} format={mt5Money} /> USD
-            </p>
-          ) : null}
+          {pane === "trade" ? <PhoneFloatingPnl variant="header" /> : null}
           {pane === "history" ? (
             <button
               type="button"
@@ -558,26 +612,7 @@ export function PhoneApp() {
           </>
         ) : null}
       </header>
-      {pane === "quotes" && feed.source === "simulated" && feed.error ? (
-        <div
-          role="status"
-          className="shrink-0 border-b border-[#f0dfc0] bg-[#fff8e9] px-3 py-1.5 text-[11px] leading-4 text-[#805d29]"
-          title={feed.error}
-        >
-          Biquote unavailable — showing indicative prices
-        </div>
-      ) : null}
-      {pane === "quotes" &&
-      feed.source === "Biquote" &&
-      feed.error &&
-      feed.unavailable.length === 0 ? (
-        <div
-          role="status"
-          className="shrink-0 border-b border-[#f0dfc0] bg-[#fff8e9] px-3 py-1.5 text-[11px] leading-4 text-[#805d29]"
-        >
-          {feed.error}
-        </div>
-      ) : null}
+      {pane === "quotes" ? <PhoneFeedNotice /> : null}
       {search && pane === "quotes" ? (
         <label className="flex h-11 shrink-0 items-center gap-2 border-b border-line px-3">
           <span className="sr-only">Find symbol</span>
@@ -643,7 +678,6 @@ export function PhoneApp() {
           const active = pane === item.id;
           const Icon = item.icon;
           const badge = item.id === "messages" && messages > 0 ? Math.min(messages, 9) : 0;
-          const flat = Math.abs(floating) < 0.005;
           return (
             <button
               key={item.id}
@@ -661,15 +695,7 @@ export function PhoneApp() {
                 ) : null}
               </span>
               {item.id === "trade" ? (
-                <span
-                  className={`rounded-full px-2 py-0.5 text-[13px] font-semibold leading-none ${flat ? "bg-line text-mute" : floating > 0 ? "bg-[#eaf2fb] text-accent" : "bg-[#fbeeed] text-down"}`}
-                >
-                  {hydrated ? (
-                    <CountedText value={floating} initialValue={0} format={mt5Money} />
-                  ) : (
-                    "0.00"
-                  )}
-                </span>
+                <PhoneFloatingPnl variant="navigation" />
               ) : (
                 item.label
               )}
@@ -1064,6 +1090,57 @@ function UnionJack() {
   );
 }
 
+function PhoneFeedBadge() {
+  useMarketRev();
+  const feed = market.feedStatus;
+
+  return (
+    <span className="sr-only" aria-label={describeFeed(feed)}>
+      {feedBadgeText(feed)}
+    </span>
+  );
+}
+
+const PhoneQuoteSideButton = memo(function PhoneQuoteSideButton({
+  digits,
+  hydrated,
+  onTrade,
+  side,
+  symbol,
+}: {
+  digits: number;
+  hydrated: boolean;
+  onTrade: (side: "buy" | "sell") => void;
+  side: "buy" | "sell";
+  symbol: string;
+}) {
+  useMarketRev();
+  const quote = market.quotes[symbol];
+  const live = hasUsableQuote(symbol);
+  const isSell = side === "sell";
+  const value = isSell ? quote?.bid : quote?.ask;
+  const tick = useQuoteBlink(live ? value : undefined, symbol, digits);
+
+  return (
+    <button
+      type="button"
+      disabled={!hydrated || !live}
+      className={`relative isolate px-2 pt-1 text-left text-white ${hydrated && live ? "bg-[var(--color-quote-up)]" : "bg-[#b9bdc5]"}`}
+      onClick={() => onTrade(side)}
+    >
+      <span
+        key={tick}
+        className={`pointer-events-none absolute inset-0 z-0 ${tick > 0 ? "phone-quote-blink" : ""}`}
+        aria-hidden="true"
+      />
+      <span className="relative z-10 block text-xs font-semibold">{side.toUpperCase()}</span>
+      <span className="relative z-10 block text-right font-semibold tabular-nums leading-5">
+        {value !== undefined ? <PriceDigits value={value} digits={digits} /> : "—"}
+      </span>
+    </button>
+  );
+});
+
 function PhoneChart({
   onOpenMenu,
   radialMenuOpen,
@@ -1088,13 +1165,11 @@ function PhoneChart({
   const setSymbolVolume = useTerminal((s) => s.setSymbolVolume);
   const placeMarket = useTerminal((s) => s.placeMarket);
   const openDialog = useTerminal((s) => s.openDialog);
-  const rev = useMarketRev();
   const selectSymbol = useTerminal((s) => s.selectSymbol);
   const [indi, setIndi] = useState(false);
   const [periods, setPeriods] = useState(false);
   const [symbolsOpen, setSymbolsOpen] = useState(false);
   const [tradeStripOpen, setTradeStripOpen] = useState(true);
-  void rev;
 
   useEffect(() => {
     setTimeframe("M5");
@@ -1106,13 +1181,6 @@ function PhoneChart({
   }, [setTimeframe, setChartType, setTool]);
 
   const volume = volumeBySymbol[symbol] ?? spec?.defaultVolume ?? 0.1;
-  const quote = market.quotes[symbol];
-  const feed = market.feedStatus;
-  const feedLabel = describeFeed(feed);
-  const feedBadge = feedBadgeText(feed);
-  const live = hasUsableQuote(symbol);
-  const bidTick = useQuoteBlink(live ? quote?.bid : undefined, symbol, spec?.digits ?? 2);
-  const askTick = useQuoteBlink(live ? quote?.ask : undefined, symbol, spec?.digits ?? 2);
   const step = (spec?.defaultVolume ?? 0.1) >= 1 ? 0.1 : 0.01;
 
   const nudge = (dir: number) => {
@@ -1170,9 +1238,7 @@ function PhoneChart({
             >
               <Menu className="size-6" strokeWidth={2.1} />
             </button>
-            <span className="sr-only" aria-label={feedLabel}>
-              {feedBadge}
-            </span>
+            <PhoneFeedBadge />
             <div className="absolute inset-y-0 left-[27.5%] right-0 grid grid-cols-5 items-center">
               <button
                 type="button"
@@ -1262,22 +1328,13 @@ function PhoneChart({
       </div>
       {tradeStripOpen ? (
         <div className="grid h-11 shrink-0 grid-cols-[28%_42%_30%] items-stretch border-b border-[#d4d4d4] bg-[#eef0f2]">
-          <button
-            type="button"
-            disabled={!hydrated || !live}
-            className={`relative isolate px-2 pt-1 text-left text-white ${hydrated && live ? "bg-[var(--color-quote-up)]" : "bg-[#b9bdc5]"}`}
-            onClick={() => trade("sell")}
-          >
-            <span
-              key={bidTick}
-              className={`pointer-events-none absolute inset-0 z-0 ${bidTick > 0 ? "phone-quote-blink" : ""}`}
-              aria-hidden="true"
-            />
-            <span className="relative z-10 block text-xs font-semibold">SELL</span>
-            <span className="relative z-10 block text-right font-semibold tabular-nums leading-5">
-              {quote && spec ? <PriceDigits value={quote.bid} digits={spec.digits} /> : "—"}
-            </span>
-          </button>
+          <PhoneQuoteSideButton
+            digits={spec?.digits ?? 2}
+            hydrated={hydrated}
+            onTrade={trade}
+            side="sell"
+            symbol={symbol}
+          />
           <div className="flex items-center justify-center gap-1 bg-white text-[#333]">
             <button
               type="button"
@@ -1299,22 +1356,13 @@ function PhoneChart({
               <ChevronUp className="size-6 text-[#333]" />
             </button>
           </div>
-          <button
-            type="button"
-            disabled={!hydrated || !live}
-            className={`relative isolate px-2 pt-1 text-left text-white ${hydrated && live ? "bg-[var(--color-quote-up)]" : "bg-[#b9bdc5]"}`}
-            onClick={() => trade("buy")}
-          >
-            <span
-              key={askTick}
-              className={`pointer-events-none absolute inset-0 z-0 ${askTick > 0 ? "phone-quote-blink" : ""}`}
-              aria-hidden="true"
-            />
-            <span className="relative z-10 block text-xs font-semibold">BUY</span>
-            <span className="relative z-10 block text-right font-semibold tabular-nums leading-5">
-              {quote && spec ? <PriceDigits value={quote.ask} digits={spec.digits} /> : "—"}
-            </span>
-          </button>
+          <PhoneQuoteSideButton
+            digits={spec?.digits ?? 2}
+            hydrated={hydrated}
+            onTrade={trade}
+            side="buy"
+            symbol={symbol}
+          />
         </div>
       ) : null}
       {indi ? (
@@ -1370,8 +1418,161 @@ function PhoneChart({
   );
 }
 
+const PhoneTradeSummary = memo(function PhoneTradeSummary({
+  balance,
+  leverage,
+  positions,
+}: {
+  balance: number;
+  leverage: number;
+  positions: Position[];
+}) {
+  useMarketRev();
+  const metrics = accountMetrics(positions, market.quotes, balance, leverage);
+  const hasOpenTrades = positions.length > 0;
+  const rows: [string, string][] = [
+    ["Balance:", mt5Money(balance)],
+    ["Equity:", mt5Money(metrics.equity)],
+    ["Margin:", mt5Money(hasOpenTrades ? metrics.margin : balance)],
+  ];
+  if (hasOpenTrades) {
+    rows.push(["Free margin:", mt5Money(metrics.free)]);
+    rows.push([
+      "Margin Level (%):",
+      Number.isFinite(metrics.level) ? mt5Money(metrics.level) : "—",
+    ]);
+  }
+
+  return (
+    <div className="border-b border-line px-4 py-2">
+      {rows.map(([label, value]) => (
+        <div
+          key={label}
+          className="flex items-center gap-2 py-0.5 text-sm font-bold leading-5 text-ink"
+        >
+          <span className="shrink-0">{label}</span>
+          <span className="h-px min-w-4 flex-1 border-b border-dotted border-[#e1e1e1]" />
+          <span className="shrink-0 tabular-nums">{value}</span>
+        </div>
+      ))}
+    </div>
+  );
+});
+
+const PhonePositionList = memo(function PhonePositionList({
+  byProfit,
+  onContextMenu,
+  onLongPressEnd,
+  onLongPressMove,
+  onLongPressStart,
+  onOpenBulk,
+  onOpenPosition,
+  positions,
+}: {
+  byProfit: boolean;
+  onContextMenu: (ticket: number, event: ReactMouseEvent<HTMLButtonElement>) => void;
+  onLongPressEnd: () => void;
+  onLongPressMove: (event: ReactPointerEvent<HTMLButtonElement>) => void;
+  onLongPressStart: (ticket: number, event: ReactPointerEvent<HTMLButtonElement>) => void;
+  onOpenBulk: (ticket: number) => void;
+  onOpenPosition: (ticket: number) => void;
+  positions: Position[];
+}) {
+  useMarketRev();
+  const sorted = [...positions].sort((a, b) => {
+    if (!byProfit) return b.openTime - a.openTime;
+    return floatingOf(b, market.quotes) - floatingOf(a, market.quotes);
+  });
+
+  return (
+    <>
+      {sorted.length > 0 ? (
+        <div className="flex h-8 items-center justify-between bg-raised px-3">
+          <h2 className="text-sm font-semibold text-mute">Positions</h2>
+          <button
+            type="button"
+            className="flex h-full w-10 items-center justify-center text-mute"
+            aria-label="Position actions"
+            onClick={() => onOpenBulk(sorted[0].ticket)}
+          >
+            <MoreHorizontal className="size-5" />
+          </button>
+        </div>
+      ) : null}
+      <ul>
+        {sorted.map((pos) => {
+          const spec = getSymbol(pos.symbol);
+          const digits = spec?.digits ?? 2;
+          const profit = floatingOf(pos, market.quotes);
+          const now =
+            pos.side === "buy" ? market.quotes[pos.symbol]?.bid : market.quotes[pos.symbol]?.ask;
+          return (
+            <li key={pos.ticket} className="border-b border-line">
+              <button
+                type="button"
+                className="flex w-full items-center justify-between gap-3 px-3 py-[3px] text-left"
+                onPointerDown={(event) => onLongPressStart(pos.ticket, event)}
+                onPointerMove={onLongPressMove}
+                onPointerUp={onLongPressEnd}
+                onPointerCancel={onLongPressEnd}
+                onPointerLeave={onLongPressEnd}
+                onContextMenu={(event) => onContextMenu(pos.ticket, event)}
+                onClick={() => onOpenPosition(pos.ticket)}
+              >
+                <span className="min-w-0">
+                  <span className="block text-[14px] font-bold leading-[18px] text-ink">
+                    {pos.symbol},{" "}
+                    <span
+                      className={`font-medium ${pos.side === "buy" ? "text-accent" : "text-down"}`}
+                    >
+                      {pos.side} {pos.volume.toFixed(2)}
+                    </span>
+                  </span>
+                  <span className="mt-0.5 block text-[13px] font-medium leading-[18px] text-mute">
+                    {mt5Grouped(pos.openPrice, digits)} →{" "}
+                    {now == null ? (
+                      "—"
+                    ) : (
+                      <CountedText
+                        value={now}
+                        initialValue={pos.openPrice}
+                        format={(value) => mt5Grouped(value, digits)}
+                      />
+                    )}
+                  </span>
+                </span>
+                <span
+                  className={`shrink-0 text-base font-bold leading-5 tabular-nums ${profit >= 0 ? "text-accent" : "text-down"}`}
+                >
+                  <CountedText value={profit} initialValue={0} format={mt5Money} />
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </>
+  );
+});
+
+const PhoneFocusedPositionProfit = memo(function PhoneFocusedPositionProfit({
+  position,
+}: {
+  position: Position;
+}) {
+  useMarketRev();
+  const profit = floatingOf(position, market.quotes);
+
+  return (
+    <p
+      className={`mt-1 text-[18px] font-bold leading-6 tabular-nums ${profit >= 0 ? "text-accent" : "text-down"}`}
+    >
+      {mt5Money(profit)}
+    </p>
+  );
+});
+
 export function PhoneTrade({ byProfit }: { byProfit: boolean }) {
-  const rev = useMarketRev();
   const hydrated = useTerminal((s) => s.hydrated);
   const positions = useTerminal((s) => s.positions);
   const orders = useTerminal((s) => s.orders);
@@ -1390,7 +1591,6 @@ export function PhoneTrade({ byProfit }: { byProfit: boolean }) {
   const longPressTimer = useRef<number | null>(null);
   const longPressOrigin = useRef<{ x: number; y: number } | null>(null);
   const longPressTriggered = useRef(false);
-  void rev;
 
   const clearLongPress = () => {
     if (longPressTimer.current != null) {
@@ -1440,30 +1640,11 @@ export function PhoneTrade({ byProfit }: { byProfit: boolean }) {
     setFullActions(false);
   };
   if (!hydrated) return <p className="px-4 py-6 text-data text-mute">Restoring account…</p>;
-  const metrics = accountMetrics(positions, market.quotes, balance, leverage);
-  const hasOpenTrades = positions.length > 0;
-  const rows: [string, string][] = [
-    ["Balance:", mt5Money(balance)],
-    ["Equity:", mt5Money(metrics.equity)],
-    ["Margin:", mt5Money(hasOpenTrades ? metrics.margin : balance)],
-  ];
-  if (hasOpenTrades) {
-    rows.push(["Free margin:", mt5Money(metrics.free)]);
-    rows.push([
-      "Margin Level (%):",
-      Number.isFinite(metrics.level) ? mt5Money(metrics.level) : "—",
-    ]);
-  }
-  const sorted = [...positions].sort((a, b) => {
-    if (!byProfit) return b.openTime - a.openTime;
-    return floatingOf(b, market.quotes) - floatingOf(a, market.quotes);
-  });
   const focused = focus == null ? null : (positions.find((pos) => pos.ticket === focus) ?? null);
   const bulkPosition =
     bulkTicket == null ? null : (positions.find((pos) => pos.ticket === bulkTicket) ?? null);
   const focusedSpec = focused ? getSymbol(focused.symbol) : null;
   const focusedDigits = focusedSpec?.digits ?? 2;
-  const focusedProfit = focused ? floatingOf(focused, market.quotes) : 0;
   const focusedOpposite = focused
     ? positions.find(
         (pos) =>
@@ -1479,91 +1660,25 @@ export function PhoneTrade({ byProfit }: { byProfit: boolean }) {
 
   return (
     <div className="h-full overflow-auto scroll-thin bg-desk">
-      <div className="border-b border-line px-4 py-2">
-        {rows.map(([label, value]) => (
-          <div
-            key={label}
-            className="flex items-center gap-2 py-0.5 text-sm font-bold leading-5 text-ink"
-          >
-            <span className="shrink-0">{label}</span>
-            <span className="h-px min-w-4 flex-1 border-b border-dotted border-[#e1e1e1]" />
-            <span className="shrink-0 tabular-nums">{value}</span>
-          </div>
-        ))}
-      </div>
-      {sorted.length > 0 ? (
-        <div className="flex h-8 items-center justify-between bg-raised px-3">
-          <h2 className="text-sm font-semibold text-mute">Positions</h2>
-          <button
-            type="button"
-            className="flex h-full w-10 items-center justify-center text-mute"
-            aria-label="Position actions"
-            onClick={() => {
-              setBulkTicket(sorted[0]?.ticket ?? null);
-              setMore((open) => !open);
-            }}
-          >
-            <MoreHorizontal className="size-5" />
-          </button>
-        </div>
-      ) : null}
-      <ul>
-        {sorted.map((pos) => {
-          const spec = getSymbol(pos.symbol);
-          const digits = spec?.digits ?? 2;
-          const profit = floatingOf(pos, market.quotes);
-          const now =
-            pos.side === "buy" ? market.quotes[pos.symbol]?.bid : market.quotes[pos.symbol]?.ask;
-          return (
-            <li key={pos.ticket} className="border-b border-line">
-              <button
-                type="button"
-                className="flex w-full items-center justify-between gap-3 px-3 py-[3px] text-left"
-                onPointerDown={(event) => startLongPress(pos.ticket, event)}
-                onPointerMove={moveLongPress}
-                onPointerUp={clearLongPress}
-                onPointerCancel={clearLongPress}
-                onPointerLeave={clearLongPress}
-                onContextMenu={(event) => {
-                  event.preventDefault();
-                  longPressTriggered.current = true;
-                  setFocus(pos.ticket);
-                  setFullActions(true);
-                }}
-                onClick={() => openPosition(pos.ticket)}
-              >
-                <span className="min-w-0">
-                  <span className="block text-[14px] font-bold leading-[18px] text-ink">
-                    {pos.symbol},{" "}
-                    <span
-                      className={`font-medium ${pos.side === "buy" ? "text-accent" : "text-down"}`}
-                    >
-                      {pos.side} {pos.volume.toFixed(2)}
-                    </span>
-                  </span>
-                  <span className="mt-0.5 block text-[13px] font-medium leading-[18px] text-mute">
-                    {mt5Grouped(pos.openPrice, digits)} →{" "}
-                    {now == null ? (
-                      "—"
-                    ) : (
-                      <CountedText
-                        value={now}
-                        initialValue={pos.openPrice}
-                        format={(value) => mt5Grouped(value, digits)}
-                      />
-                    )}
-                  </span>
-                </span>
-                <span
-                  className={`shrink-0 text-base font-bold leading-5 tabular-nums ${profit >= 0 ? "text-accent" : "text-down"}`}
-                >
-                  <CountedText value={profit} initialValue={0} format={mt5Money} />
-                </span>
-              </button>
-            </li>
-          );
-        })}
-      </ul>
+      <PhoneTradeSummary balance={balance} leverage={leverage} positions={positions} />
+      <PhonePositionList
+        byProfit={byProfit}
+        onContextMenu={(ticket, event) => {
+          event.preventDefault();
+          longPressTriggered.current = true;
+          setFocus(ticket);
+          setFullActions(true);
+        }}
+        onLongPressEnd={clearLongPress}
+        onLongPressMove={moveLongPress}
+        onLongPressStart={startLongPress}
+        onOpenBulk={(ticket) => {
+          setBulkTicket(ticket);
+          setMore((open) => !open);
+        }}
+        onOpenPosition={openPosition}
+        positions={positions}
+      />
       {orders.length > 0 ? (
         <>
           <div className="flex h-8 items-center bg-raised px-3">
@@ -1759,11 +1874,7 @@ export function PhoneTrade({ byProfit }: { byProfit: boolean }) {
                         {focused.side} {focused.volume.toFixed(2)}
                       </span>
                     </p>
-                    <p
-                      className={`mt-1 text-[18px] font-bold leading-6 tabular-nums ${focusedProfit >= 0 ? "text-accent" : "text-down"}`}
-                    >
-                      {mt5Money(focusedProfit)}
-                    </p>
+                    <PhoneFocusedPositionProfit position={focused} />
                   </div>
                   <button
                     type="button"
