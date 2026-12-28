@@ -27,6 +27,7 @@ import {
 } from "@/lib/terminal/brokers";
 import {
   getVantexAccessState,
+  revokeVantexAccess,
   verifyVantexAccessCode,
 } from "@/lib/terminal/vantex-access.functions";
 
@@ -62,7 +63,9 @@ function BrokerMark({ broker }: { broker: string }) {
 }
 
 function AccessCodeScreen() {
-  const [pageState, setPageState] = useState<"checking" | "ready" | "error">("checking");
+  const [pageState, setPageState] = useState<
+    "checking" | "ready" | "error" | "revoke-confirm"
+  >("checking");
   const [code, setCode] = useState("");
   const [selectedBroker, setSelectedBroker] = useState("ftmo");
   const [selectedPlatform, setSelectedPlatform] = useState("");
@@ -71,6 +74,7 @@ function AccessCodeScreen() {
   const [showCode, setShowCode] = useState(false);
   const [lightTheme, setLightTheme] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [revoking, setRevoking] = useState(false);
   const [error, setError] = useState("");
   const [platformGuide, setPlatformGuide] = useState<"windows" | "macos" | null>(null);
 
@@ -82,6 +86,10 @@ function AccessCodeScreen() {
       .then(({ granted }) => {
         if (!active) return;
         if (granted) {
+          if (new URLSearchParams(window.location.search).get("manageAccess") === "1") {
+            setPageState("revoke-confirm");
+            return;
+          }
           window.location.replace("/vantex");
           return;
         }
@@ -99,6 +107,23 @@ function AccessCodeScreen() {
     };
   }, []);
 
+  async function revokeAccess() {
+    setError("");
+    setRevoking(true);
+    try {
+      await revokeVantexAccess();
+      setPageState("ready");
+    } catch (revokeError) {
+      setError(
+        revokeError instanceof Error
+          ? revokeError.message
+          : "Could not remove VANTEX access. Try again.",
+      );
+    } finally {
+      setRevoking(false);
+    }
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
@@ -114,6 +139,49 @@ function AccessCodeScreen() {
       );
       setSubmitting(false);
     }
+  }
+
+  if (pageState === "revoke-confirm") {
+    return (
+      <main className="vantex-login-shell grid min-h-dvh place-items-center overflow-hidden px-4 py-8 text-ink">
+        <section className="vantex-login-card relative w-full max-w-md overflow-hidden rounded-[1.65rem] border border-line bg-panel p-5 shadow-2xl sm:p-8">
+          <div className="vantex-login-card-glow" aria-hidden="true" />
+          <div className="relative space-y-4">
+            <p className="font-mono text-[0.65rem] uppercase tracking-[0.22em] text-accent">
+              VANTEX AI
+            </p>
+            <h1 className="text-xl font-semibold">Access is already active</h1>
+            <p className="text-sm leading-6 text-mute">
+              Revoke your current access to open the access-code form. You will need a valid code
+              to return to the dashboard.
+            </p>
+            {error ? (
+              <p
+                className="rounded-md border border-down/40 bg-down/10 px-3 py-2 text-sm text-down"
+                role="alert"
+              >
+                {error}
+              </p>
+            ) : null}
+            <button
+              className="vantex-login-submit"
+              disabled={revoking}
+              onClick={() => void revokeAccess()}
+              type="button"
+            >
+              {revoking ? "Removing access…" : "Revoke access and continue"}
+            </button>
+            <button
+              className="w-full py-2 text-sm font-medium text-mute"
+              onClick={() => window.location.replace("/vantex")}
+              type="button"
+            >
+              Keep dashboard access
+            </button>
+          </div>
+        </section>
+      </main>
+    );
   }
 
   return (

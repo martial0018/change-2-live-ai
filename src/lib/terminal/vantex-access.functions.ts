@@ -19,3 +19,11 @@ export const verifyVantexAccessCode = createServerFn({ method: "POST" })
     await grantVantexAccess(context.userId, data.code);
     return { granted: true as const };
   });
+
+export const revokeVantexAccess = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const { revokeVantexAccess: revokeAccess } = await import("./vantex-access.server");
+    await revokeAccess(context.userId);
+    return { revoked: true as const };
+  });

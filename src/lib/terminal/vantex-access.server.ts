@@ -32,6 +32,11 @@ export async function grantVantexAccess(userId: string, candidate: string): Prom
   );
 }
 
+export async function revokeVantexAccess(userId: string): Promise<void> {
+  const sql = await getSql();
+  await sql.query("delete from vantex_access_grants where user_id = $1", [userId]);
+}
+
 export async function requireVantexAccess(userId: string): Promise<void> {
   if (!(await hasVantexAccess(userId))) {
     throw new Error("A valid VANTEX access code is required.");
