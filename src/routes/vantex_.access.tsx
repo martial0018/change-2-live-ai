@@ -216,26 +216,11 @@ function AccessCodeScreen() {
       </header>
 
       <main className="access-page-main space-y-5 px-5 pb-36 pt-5">
-        <section aria-labelledby="access-intro-title" className="access-intro">
-          <div className="access-intro-topline">
-            <p>Access configuration</p>
-            <span className="access-intro-secure">
-              <LockKeyhole aria-hidden="true" className="size-3" />
-              Secure gateway
-            </span>
-          </div>
-          <h2 id="access-intro-title">Build your trading profile</h2>
-          <p className="access-intro-description">
-            Choose your broker, platform, and device to continue.
-          </p>
-          <div className="access-intro-step">
-            <span>Step 01 / Broker &amp; platform</span>
-            <strong>01 <span>/ 03</span></strong>
-          </div>
-          <div
-            className="access-progress-rail"
-            aria-label="Setup progress: step 1 of 3"
-          >
+        <section className="access-intro">
+          <p>Access configuration</p>
+          <h2>Prepare your trading environment</h2>
+          <span>01 / Broker & platform setup</span>
+          <div className="access-progress-rail" aria-label="Setup progress">
             <span className="is-active" />
             <span />
             <span />

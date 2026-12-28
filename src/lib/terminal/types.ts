@@ -222,6 +222,6 @@ export const ORDER_KIND_LABEL: Record<OrderKind, string> = {
   sell_stop: "Sell stop",
 };
 
-export const START_BALANCE = 10_000;
+export const START_BALANCE = 0;
 export const START_TICKET = 84_021_001;
 export const STOP_OUT_LEVEL = 50;

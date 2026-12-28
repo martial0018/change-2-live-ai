@@ -6,6 +6,7 @@ import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Message;
 import android.view.Gravity;
 import android.view.View;
 import android.webkit.CookieManager;
@@ -60,6 +61,7 @@ public final class MainActivity extends Activity {
         settings.setSupportZoom(false);
         settings.setBuiltInZoomControls(false);
         settings.setDisplayZoomControls(false);
+        settings.setSupportMultipleWindows(true);
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
@@ -123,6 +125,37 @@ public final class MainActivity extends Activity {
         });
         webView.setWebChromeClient(new WebChromeClient() {
             @Override
+            public boolean onCreateWindow(
+                    WebView view,
+                    boolean isDialog,
+                    boolean isUserGesture,
+                    Message resultMsg) {
+                if (!isUserGesture
+                        || !(resultMsg.obj instanceof WebView.WebViewTransport)) {
+                    return false;
+                }
+
+                WebView popup = new WebView(MainActivity.this);
+                popup.setWebViewClient(new WebViewClient() {
+                    @Override
+                    public boolean shouldOverrideUrlLoading(
+                            WebView popupView,
+                            WebResourceRequest request) {
+                        if (!request.isForMainFrame()) {
+                            return false;
+                        }
+                        return handlePopupNavigation(popupView, request.getUrl());
+                    }
+                });
+
+                WebView.WebViewTransport transport =
+                        (WebView.WebViewTransport) resultMsg.obj;
+                transport.setWebView(popup);
+                resultMsg.sendToTarget();
+                return true;
+            }
+
+            @Override
             public void onProgressChanged(WebView view, int newProgress) {
                 progressBar.setProgress(newProgress);
                 if (newProgress >= 100) {
@@ -160,6 +193,20 @@ public final class MainActivity extends Activity {
         if (intent.resolveActivity(getPackageManager()) != null) {
             startActivity(intent);
         }
+        return true;
+    }
+
+    private boolean handlePopupNavigation(WebView popup, Uri uri) {
+        if ("https".equalsIgnoreCase(uri.getScheme())
+                && APP_HOST.equalsIgnoreCase(uri.getHost())) {
+            webView.loadUrl(uri.toString());
+        } else {
+            handleNavigation(uri);
+        }
+        webView.post(() -> {
+            popup.stopLoading();
+            popup.destroy();
+        });
         return true;
     }
 

@@ -298,7 +298,7 @@ export const useTerminal = create<TerminalState>()(
           dialog: { type: "none" },
           toast: "Demo account reset",
           journal: [
-            logEntry("Demo account reset. Balance 10,000.00 USD. Open trades cleared.", "info"),
+            logEntry("Demo account reset. Balance 0.00 USD. Open trades cleared.", "info"),
           ],
         }),
 

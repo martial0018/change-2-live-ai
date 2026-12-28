@@ -634,7 +634,7 @@ function ResetDialog() {
       <div className="grid gap-3">
         <p className="text-data text-ink">
           This clears positions, pending orders, history, alerts, and chart levels, and sets the
-          balance back to 10,000.00 USD.
+          balance back to 0.00 USD.
         </p>
         <button type="button" className="h-11 bg-down text-on-down" onClick={() => resetAccount()}>
           Reset account
