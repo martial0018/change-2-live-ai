@@ -549,9 +549,6 @@ function AccessCodeScreen() {
                 )}
               </button>
             </div>
-            <p className="mt-2 text-xs leading-5 text-mute">
-              Broker details are not sent or saved here. Only the access code is verified.
-            </p>
             {pageState === "checking" ? (
               <p className="mt-2 text-xs text-mute" role="status">
                 Checking access…

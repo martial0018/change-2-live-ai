@@ -300,6 +300,7 @@ const INITIAL_FAVORITES = [
 
 export function FbsCompanion() {
   const rev = useMarketRev();
+  const hydrated = useTerminal((state) => state.hydrated);
   const balance = useTerminal((state) => state.balance);
   const positions = useTerminal((state) => state.positions);
   const leverage = useTerminal((state) => state.leverage);
@@ -378,6 +379,7 @@ export function FbsCompanion() {
     <div className="min-h-dvh bg-desk md:py-5">
       <div className="fbs-phone relative mx-auto flex h-dvh max-w-md flex-col overflow-hidden bg-desk text-ink shadow-xl md:rounded-xl">
         <MarketRuntime source="fbs" />
+        <FbsInitialLoader ready={hydrated} />
         <header
           className={`shrink-0 px-4 ${
             fundsMethodsOpen
@@ -701,6 +703,48 @@ export function FbsCompanion() {
         <Dialogs />
       </div>
     </div>
+  );
+}
+
+function FbsInitialLoader({ ready }: { ready: boolean }) {
+  const [stageTwo, setStageTwo] = useState(false);
+  const [fading, setFading] = useState(false);
+  const [visible, setVisible] = useState(true);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setStageTwo(true), 4750);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
+    if (!stageTwo || !ready) return;
+    const timer = window.setTimeout(() => setFading(true), 300);
+    return () => window.clearTimeout(timer);
+  }, [ready, stageTwo]);
+
+  useEffect(() => {
+    if (!fading) return;
+    const timer = window.setTimeout(() => setVisible(false), 280);
+    return () => window.clearTimeout(timer);
+  }, [fading]);
+
+  if (!visible) return null;
+
+  return (
+    <section
+      aria-live="polite"
+      className={`fbs-loading-layer ${stageTwo ? "fbs-loading-layer-stage-two" : ""} ${
+        fading ? "fbs-loading-layer-fading" : ""
+      }`}
+    >
+      <div className="fbs-loading-content">
+        <div className={`fbs-loading-text ${stageTwo ? "hidden" : ""}`}>
+          <h1 className="fbs-loading-title">Processing trading accounts</h1>
+          <p className="fbs-loading-subtitle">This may take a couple minutes.</p>
+        </div>
+        <div className="fbs-pulse-loader" role="status" aria-label="Processing trading accounts" />
+      </div>
+    </section>
   );
 }
 
@@ -1585,7 +1629,7 @@ function WithdrawalDetailScreen({
           className="flex min-h-14 w-full items-center justify-between gap-3 px-4 text-left text-sm text-[#222]"
           onClick={() => setRestrictionOpen((open) => !open)}
         >
-          You cannot use this method for withdrawal.
+          You can use this method for withdrawal.
           <ChevronDown
             className={`size-6 shrink-0 transition-transform ${restrictionOpen ? "rotate-180" : ""}`}
           />
@@ -1659,9 +1703,6 @@ function WithdrawalDetailScreen({
           {notice}
         </p>
       ) : null}
-      <p className="border-t border-[#d4d4d4] pt-4 text-sm leading-5 text-[#666]">
-        This updates the shared FBS/Meridian balance; no real funds are moved.
-      </p>
     </section>
   );
 }
