@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect } from "react";
 import type { HubConnection } from "@microsoft/signalr";
 import { authEnabled } from "@/lib/auth/client";
 import { market } from "@/lib/terminal/engine";
@@ -106,8 +106,6 @@ function parseLiveQuotesPayload(payload: unknown): {
 }
 
 export function MarketRuntime({ source = "meridian" }: { source?: MarketRuntimeSource }) {
-  const [syncNotice, setSyncNotice] = useState<string | null>(null);
-  const syncNoticeRef = useRef<string | null>(null);
   const hydrated = useTerminal((state) => state.hydrated);
   const botRunning = useTerminal((state) => state.vantexBot.running);
 
@@ -134,27 +132,9 @@ export function MarketRuntime({ source = "meridian" }: { source?: MarketRuntimeS
     let polling = false;
     let retryDelay = 1500;
     let saveTimer: number | null = null;
-    let noticeTimer: number | null = null;
     let unsubscribe: (() => void) | null = null;
     let pendingSnapshot: SharedPaperAccount | null = null;
     let lastSavedSnapshot = "";
-
-    const showNotice = (message: string | null, dismissAfter?: number) => {
-      if (noticeTimer !== null) window.clearTimeout(noticeTimer);
-      noticeTimer = null;
-      syncNoticeRef.current = message;
-      setSyncNotice(message);
-      if (message && dismissAfter !== undefined) {
-        noticeTimer = window.setTimeout(() => {
-          syncNoticeRef.current = null;
-          setSyncNotice(null);
-        }, dismissAfter);
-      }
-    };
-
-    if (botRunning && syncNoticeRef.current?.toLowerCase().includes("updated")) {
-      showNotice(null);
-    }
 
     const captureSnapshot = () => selectSharedPaperAccount(useTerminal.getState());
     const syncAccount = () =>
@@ -210,14 +190,7 @@ export function MarketRuntime({ source = "meridian" }: { source?: MarketRuntimeS
         const result = await saveAccount(revision, account);
         if (disposed) return;
         if (result.status === "conflict") {
-          const shouldNotify =
-            JSON.stringify(result.account) !== fingerprint &&
-            !useTerminal.getState().vantexBot.running &&
-            !result.account.vantexBot.running;
           applyRemote(result.account, result.revision);
-          if (shouldNotify) {
-            showNotice("Another app updated the shared account. Its latest state was loaded.", 5000);
-          }
           return;
         }
         revision = result.revision;
@@ -232,9 +205,6 @@ export function MarketRuntime({ source = "meridian" }: { source?: MarketRuntimeS
         if (disposed) return;
         notifyInvalidCredential(error);
         if (!pendingSnapshot) pendingSnapshot = account;
-        const message =
-          error instanceof Error ? error.message : "Unable to save the shared account.";
-        showNotice(`Account sync failed: ${message}`);
         scheduleSave(retryDelay);
         retryDelay = Math.min(retryDelay * 2, 15_000);
       } finally {
@@ -265,11 +235,9 @@ export function MarketRuntime({ source = "meridian" }: { source?: MarketRuntimeS
       if (remote) {
         applyRemote(remote.account, remote.revision);
         attachStoreSubscription();
-        showNotice("Shared account connected.", 2500);
         return;
       }
       if (source !== "vantex") {
-        showNotice("No shared account is ready yet. Open Vantex once to initialize it.");
         return;
       }
       const account = captureSnapshot();
@@ -277,7 +245,6 @@ export function MarketRuntime({ source = "meridian" }: { source?: MarketRuntimeS
       if (disposed) return;
       if (result.status === "conflict") {
         applyRemote(result.account, result.revision);
-        showNotice("Shared account connected.", 2500);
         attachStoreSubscription();
         return;
       }
@@ -290,7 +257,6 @@ export function MarketRuntime({ source = "meridian" }: { source?: MarketRuntimeS
         pendingSnapshot = current;
         scheduleSave();
       }
-      showNotice("Vantex account is now shared across the apps.", 4500);
     };
 
     const refresh = async () => {
@@ -306,20 +272,12 @@ export function MarketRuntime({ source = "meridian" }: { source?: MarketRuntimeS
         if (disposed) return;
         if (saving || saveTimer !== null || pendingSnapshot) return;
         if (remote && remote.revision > revision) {
-          const shouldNotify =
-            !useTerminal.getState().vantexBot.running && !remote.account.vantexBot.running;
           applyRemote(remote.account, remote.revision);
           attachStoreSubscription();
-          if (shouldNotify) showNotice("Account updated from another app.", 2500);
-        } else if (syncNoticeRef.current?.startsWith("Account sync failed:")) {
-          showNotice(null);
         }
       } catch (error) {
         if (disposed) return;
         notifyInvalidCredential(error);
-        const message =
-          error instanceof Error ? error.message : "Unable to load the shared account.";
-        showNotice(`Account sync failed: ${message}`);
       } finally {
         polling = false;
       }
@@ -334,7 +292,6 @@ export function MarketRuntime({ source = "meridian" }: { source?: MarketRuntimeS
       disposed = true;
       window.clearInterval(pollTimer);
       if (saveTimer !== null) window.clearTimeout(saveTimer);
-      if (noticeTimer !== null) window.clearTimeout(noticeTimer);
       unsubscribe?.();
     };
   }, [botRunning, hydrated, source]);
@@ -456,7 +413,7 @@ export function MarketRuntime({ source = "meridian" }: { source?: MarketRuntimeS
         const { HubConnectionBuilder, LogLevel } = await import("@microsoft/signalr");
         if (disposed) return;
         const hub = new HubConnectionBuilder()
-          .withUrl("https://biquote.io/hubs/tick")
+          .withUrl("https://biquote.io/hubs/tick", { withCredentials: false })
           .withAutomaticReconnect({
             nextRetryDelayInMilliseconds: ({ previousRetryCount }) =>
               Math.min(1000 * 2 ** previousRetryCount, 15_000),
@@ -519,12 +476,5 @@ export function MarketRuntime({ source = "meridian" }: { source?: MarketRuntimeS
     };
   }, []);
 
-  return syncNotice ? (
-    <div
-      role="status"
-      className="fixed bottom-4 right-4 z-50 max-w-sm rounded-md border border-line bg-panel px-3 py-2 text-data text-ink shadow-lg"
-    >
-      {syncNotice}
-    </div>
-  ) : null;
+  return null;
 }
