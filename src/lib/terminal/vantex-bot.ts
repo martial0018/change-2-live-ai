@@ -1,10 +1,11 @@
 import { formatMoney, formatPrice, normalizeVolume, roundPx } from "./math.ts";
 import {
-  interpolatePips,
   randomClosePips,
-  randomWalkPips,
-  simulatedPriceFromPips,
+  randomMarketMovePips,
+  SIMULATED_LOSS_CUT_PIPS,
+  SIMULATED_PROFIT_TARGET_PIPS,
 } from "./simulated-execution.ts";
+import { MARKET_PRICE_TICK_INTERVAL_MS } from "./market-timing.ts";
 import { getSymbol, pipSizeOf } from "./symbols.ts";
 import type { LiveQuotesSnapshot } from "./live-quotes.server";
 import {
@@ -13,15 +14,57 @@ import {
 } from "./shared-account.ts";
 import type { SharedPaperAccount, VantexBotState } from "./shared-account.ts";
 import type { HistoryDeal, JournalEntry, Position, Quote, Side } from "./types.ts";
-import { accountMetrics, dealFrom, marginFor, marginMessage, profitAtClose } from "./trading.ts";
+import {
+  accountMetrics,
+  dealFrom,
+  marginFor,
+  marginMessage,
+  markSimulatedPositionAtClose,
+  profitAtClose,
+} from "./trading.ts";
 
-export const VANTEX_TICK_MS = 500;
+export const VANTEX_TICK_MS = MARKET_PRICE_TICK_INTERVAL_MS;
 export const VANTEX_CLOSE_DURATION_MS = 8_000;
 export const VANTEX_ENTRY_INTERVAL_MS = 2_000;
 
-const STOP_DISTANCE = 0.0035;
-const TARGET_DISTANCE = 0.007;
 const LIVE_QUOTE_MAX_AGE_MS = 15_000;
+
+export function projectVantexPositionMarks(
+  positions: Position[],
+  bot: VantexBotState,
+  quotes: Record<string, Quote>,
+  now = Date.now(),
+): Position[] {
+  if (!bot.running) return positions;
+  const quote = quotes[bot.symbol];
+  if (
+    !quote ||
+    quote.time <= 0 ||
+    Math.abs(now - quote.time) > LIVE_QUOTE_MAX_AGE_MS
+  ) {
+    return positions;
+  }
+
+  const liveMid = (quote.bid + quote.ask) / 2;
+  const previousMid =
+    now - bot.lastTickAt > LIVE_QUOTE_MAX_AGE_MS ? null : bot.lastObservedMid;
+  const liveMove = previousMid === null ? 0 : liveMid - previousMid;
+  const simulatedMid = (bot.simulatedMid ?? liveMid) + liveMove;
+  const spread = quote.ask - quote.bid;
+
+  return positions.map((position) => {
+    if (!position.comment.startsWith("Vantex") || position.symbol !== bot.symbol) {
+      return position;
+    }
+    const spec = getSymbol(position.symbol);
+    if (!spec) return position;
+    const closePrice = roundPx(
+      simulatedMid + (position.side === "buy" ? -spread / 2 : spread / 2),
+      spec.digits,
+    );
+    return markSimulatedPositionAtClose(position, closePrice, spec, quotes);
+  });
+}
 
 function withEvent(bot: VantexBotState, text: string, time: number): VantexBotState {
   return { ...bot, events: [{ time, text }, ...bot.events].slice(0, 6) };
@@ -142,6 +185,35 @@ export function advanceVantexBotTick(
   const elapsedSinceTick = now - currentBot.lastTickAt;
   const pausedDuration = Math.max(0, elapsedSinceTick - VANTEX_TICK_MS);
   const entryQuote = quotes[currentBot.symbol];
+  const activeVantexPositions = account.positions.filter((position) =>
+    position.comment.startsWith("Vantex"),
+  );
+  const existingCycleTarget = currentBot.activePositions.find(
+    (position) => position.targetPips !== null,
+  )?.targetPips;
+  const firstActivePosition = activeVantexPositions[0];
+  const activeSpec = firstActivePosition ? getSymbol(firstActivePosition.symbol) : undefined;
+  const sampledCycleTarget =
+    existingCycleTarget ??
+    (firstActivePosition && activeSpec
+      ? randomClosePips(firstActivePosition, activeSpec, VANTEX_CLOSE_DURATION_MS, random)
+      : null);
+  const cycleTargetPips =
+    sampledCycleTarget === null
+      ? null
+      : sampledCycleTarget > 0
+        ? SIMULATED_PROFIT_TARGET_PIPS
+        : -SIMULATED_LOSS_CUT_PIPS;
+  const outcomeDirection: -1 | 1 | null =
+    firstActivePosition && cycleTargetPips !== null
+      ? firstActivePosition.side === "buy"
+        ? cycleTargetPips > 0
+          ? 1
+          : -1
+        : cycleTargetPips > 0
+          ? -1
+          : 1
+      : null;
   const hasFreshEntryQuote =
     snapshot.connected &&
     entryQuote !== undefined &&
@@ -151,6 +223,7 @@ export function advanceVantexBotTick(
     now - currentBot.lastTickAt > LIVE_QUOTE_MAX_AGE_MS
       ? null
       : currentBot.lastObservedMid;
+  const entrySpec = getSymbol(currentBot.symbol);
   let bot = {
     ...currentBot,
     lastTickAt: now,
@@ -158,9 +231,26 @@ export function advanceVantexBotTick(
       ? { lastObservedMid: (entryQuote.bid + entryQuote.ask) / 2 }
       : {}),
   };
-  const vantexPositions = account.positions.filter((position) =>
-    position.comment.startsWith("Vantex"),
-  );
+  if (hasFreshEntryQuote && entryQuote && entrySpec) {
+    const liveMid = (entryQuote.bid + entryQuote.ask) / 2;
+    const simulatedMid = currentBot.simulatedMid ?? liveMid;
+    const liveMove = previousMid === null ? 0 : liveMid - previousMid;
+    const simulatedMove =
+      currentBot.simulatedMid === null
+        ? 0
+        : randomMarketMovePips(
+            simulatedMid,
+            entrySpec,
+            elapsedSinceTick,
+            random,
+            outcomeDirection,
+          ) * pipSizeOf(entrySpec);
+    bot = {
+      ...bot,
+      simulatedMid: roundPx(simulatedMid + liveMove + simulatedMove, entrySpec.digits),
+    };
+  }
+  const vantexPositions = activeVantexPositions;
   if (vantexPositions.length > bot.positionLimit) {
     return stopRun(
       account,
@@ -223,33 +313,12 @@ export function advanceVantexBotTick(
     const tracked = trackedPositions.find((item) => item.ticket === position.ticket);
     let startedAt = tracked ? (tracked.startedAt ?? now) : position.openTime;
     if (pausedDuration > 0) startedAt += pausedDuration;
-    const targetPips =
-      tracked?.targetPips ??
-      randomClosePips(position, spec, VANTEX_CLOSE_DURATION_MS, random);
+    const targetPips = tracked?.targetPips ?? cycleTargetPips;
     const progress = Math.min(
       1,
       Math.max(0, (now - startedAt) / VANTEX_CLOSE_DURATION_MS),
     );
-    let currentPips: number;
-    if (bot.stopAfterClose && typeof position.simulatedPips === "number") {
-      currentPips = position.simulatedPips;
-    } else if (progress >= 1) {
-      currentPips = targetPips;
-    } else {
-      const storedPips =
-        typeof position.simulatedPips === "number" ? position.simulatedPips : 0;
-      const walkedPips = randomWalkPips(
-        position,
-        spec,
-        storedPips,
-        elapsedSinceTick,
-        random,
-      );
-      const guidedPips = interpolatePips(targetPips, progress);
-      currentPips =
-        Math.round((walkedPips + (guidedPips - walkedPips) * 0.12) * 10) / 10;
-    }
-    const closePrice = simulatedPriceFromPips(position, spec, currentPips);
+    const basePosition = { ...position };
     updatedTracks.push({ ticket: position.ticket, startedAt, targetPips });
 
     const quote = quotes[position.symbol];
@@ -259,7 +328,7 @@ export function advanceVantexBotTick(
       quote.time <= 0 ||
       Math.abs(now - quote.time) > LIVE_QUOTE_MAX_AGE_MS
     ) {
-      nextPositions.push(position);
+      nextPositions.push(basePosition);
       if (bot.stopAfterClose) {
         bot = {
           ...bot,
@@ -269,14 +338,26 @@ export function advanceVantexBotTick(
       continue;
     }
 
-    const currentProfit = profitAtClose(position, closePrice, quotes);
-    const markedPosition = {
-      ...position,
-      simulatedPips: currentPips,
-      simulatedProfit: currentProfit,
+    const simulatedMid = bot.simulatedMid ?? (quote.bid + quote.ask) / 2;
+    const spread = quote.ask - quote.bid;
+    const simulatedQuote = {
+      bid: roundPx(simulatedMid - spread / 2, spec.digits),
+      ask: roundPx(simulatedMid + spread / 2, spec.digits),
     };
+    const closePrice = position.side === "buy" ? simulatedQuote.bid : simulatedQuote.ask;
+    const markedPosition = markSimulatedPositionAtClose(
+      basePosition,
+      closePrice,
+      spec,
+      quotes,
+    );
+    const simulatedPips = markedPosition.simulatedPips;
+    const currentProfit = markedPosition.simulatedProfit;
 
-    if (bot.stopAfterClose || progress >= 1) {
+    const targetReached =
+      targetPips !== null &&
+      (targetPips > 0 ? simulatedPips >= targetPips : simulatedPips <= targetPips);
+    if (bot.stopAfterClose || targetReached || progress >= 1) {
       const deal = {
         ...dealFrom(markedPosition, closePrice, currentProfit, "close"),
         closeTime: now,
@@ -377,8 +458,16 @@ export function advanceVantexBotTick(
     };
   }
 
-  const fill = side === "buy" ? quote.ask : quote.bid;
+  const simulatedMid = bot.simulatedMid ?? (quote.bid + quote.ask) / 2;
+  const spread = quote.ask - quote.bid;
+  const simulatedBid = roundPx(simulatedMid - spread / 2, spec.digits);
+  const simulatedAsk = roundPx(simulatedMid + spread / 2, spec.digits);
+  const fill = side === "buy" ? simulatedAsk : simulatedBid;
   const direction = side === "buy" ? 1 : -1;
+  const initialClosePrice = side === "buy" ? simulatedBid : simulatedAsk;
+  const openPrice = roundPx(fill, spec.digits);
+  const initialSimulatedPips =
+    ((initialClosePrice - openPrice) * direction) / pipSizeOf(spec);
   const metrics = accountMetrics(
     nextAccount.positions,
     quotes,
@@ -402,21 +491,28 @@ export function advanceVantexBotTick(
     symbol,
     side,
     volume,
-    openPrice: roundPx(fill, spec.digits),
-    sl: roundPx(fill * (1 - direction * STOP_DISTANCE), spec.digits),
-    tp: roundPx(fill * (1 + direction * TARGET_DISTANCE), spec.digits),
+    openPrice,
+    sl: roundPx(fill - direction * SIMULATED_LOSS_CUT_PIPS * pipSizeOf(spec), spec.digits),
+    tp: roundPx(
+      fill + direction * SIMULATED_PROFIT_TARGET_PIPS * pipSizeOf(spec),
+      spec.digits,
+    ),
     openTime: now,
     comment: "Vantex AI bot",
-    simulatedPips: 0,
+    simulatedPips: initialSimulatedPips,
     simulatedProfit: 0,
   };
-  const targetPips = randomClosePips(
-    positionToOpen,
-    spec,
-    VANTEX_CLOSE_DURATION_MS,
-    random,
-  );
-  const activePosition = { ticket, startedAt: now, targetPips };
+  const positionWithInitialMark = {
+    ...positionToOpen,
+    simulatedProfit:
+      Math.round(profitAtClose(positionToOpen, initialClosePrice, quotes) * 100) / 100,
+  };
+  const newCycleTarget =
+    cycleTargetPips ??
+    (randomClosePips(positionToOpen, spec, VANTEX_CLOSE_DURATION_MS, random) > 0
+      ? SIMULATED_PROFIT_TARGET_PIPS
+      : -SIMULATED_LOSS_CUT_PIPS);
+  const activePosition = { ticket, startedAt: now, targetPips: newCycleTarget };
   const activePositionCount = bot.activePositions.length + 1;
   const text = `OPEN ${side.toUpperCase()} ${symbol} · ${volume.toFixed(2)} lots · Vantex position ${activePositionCount}/${bot.positionLimit}`;
   bot = withEvent(
@@ -432,7 +528,7 @@ export function advanceVantexBotTick(
   nextAccount = {
     ...nextAccount,
     ticketSeq: ticket + 1,
-    positions: [...nextAccount.positions, positionToOpen],
+    positions: [...nextAccount.positions, positionWithInitialMark],
     journal: withJournal(
       nextAccount,
       `#${ticket} ${side} ${volume.toFixed(2)} ${symbol} opened by Vantex.`,
@@ -460,7 +556,7 @@ export function startVantexBot(
     0,
   );
   const bot: VantexBotState = {
-    outcomeModel: "simulated_75",
+    outcomeModel: "simulated_90",
     running: true,
     symbol,
     volume,
@@ -477,6 +573,7 @@ export function startVantexBot(
     })),
     lastEntryAt: activePositions.length > 0 ? lastEntryAt : null,
     lastObservedMid: null,
+    simulatedMid: null,
     stopAfterClose: false,
     lastTickAt: 0,
     events: [

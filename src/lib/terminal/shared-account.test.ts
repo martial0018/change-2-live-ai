@@ -120,13 +120,14 @@ test("legacy quote-based counters reset before simulated results are collected",
     ...validAccount,
     vantexBot: {
       ...legacyBot,
+      outcomeModel: "simulated_75",
       wins: 376,
       losses: 238,
       closes: 614,
       events: [{ time: 1, text: "Old live-quote result" }],
     },
   });
-  assert.equal(migrated.vantexBot.outcomeModel, "simulated_75");
+  assert.equal(migrated.vantexBot.outcomeModel, "simulated_90");
   assert.equal(migrated.vantexBot.wins, 0);
   assert.equal(migrated.vantexBot.losses, 0);
   assert.equal(migrated.vantexBot.closes, 0);
@@ -139,6 +140,7 @@ test("Vantex migrates previously persisted per-position simulation state", () =>
     ...validAccount,
     vantexBot: {
       ...validAccount.vantexBot,
+      outcomeModel: "simulated_75",
       activePositions: [
         {
           ticket: 100_000,
@@ -154,7 +156,7 @@ test("Vantex migrates previously persisted per-position simulation state", () =>
     },
   });
   assert.deepEqual(migrated.vantexBot.activePositions, [
-    { ticket: 100_000, startedAt, targetPips: 2 },
+    { ticket: 100_000, startedAt, targetPips: null },
   ]);
 });
 

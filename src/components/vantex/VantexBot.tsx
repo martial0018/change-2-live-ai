@@ -21,13 +21,14 @@ import { accountMetrics, floatingOf } from "@/lib/terminal/trading";
 import { isFreshLiveQuote } from "@/lib/terminal/live-execution";
 import { formatMoney, formatPrice, normalizeVolume } from "@/lib/terminal/math";
 import { market } from "@/lib/terminal/engine";
-import { SIMULATED_WIN_PROBABILITY } from "@/lib/terminal/simulated-execution";
 import { getSymbol, SYMBOLS } from "@/lib/terminal/symbols";
 import { cleanLegacyDisplayCopy } from "@/lib/terminal/display-copy";
 import {
   DEFAULT_VANTEX_POSITION_LIMIT,
   MAX_VANTEX_POSITION_LIMIT,
 } from "@/lib/terminal/shared-account";
+import type { VantexBotState } from "@/lib/terminal/shared-account";
+import { projectVantexPositionMarks } from "@/lib/terminal/vantex-bot";
 import { startSharedVantexBot, stopSharedVantexBot } from "@/lib/terminal/shared-account.functions";
 import { requestVantexAnalysis } from "@/lib/terminal/vantex-analysis.functions";
 import { useMarketRev, useTerminal } from "@/lib/terminal/store";
@@ -39,7 +40,6 @@ import {
 import type { Position, Quote, Side } from "@/lib/terminal/types";
 
 const DEFAULT_LOT_SIZE = "0.01";
-const SIMULATED_WIN_PERCENT = `${Math.round(SIMULATED_WIN_PROBABILITY * 100)}%`;
 
 type Signal = { side: Side | null; reason: string };
 type ActivityItem = { time: number; text: string };
@@ -248,6 +248,9 @@ export function VantexBot() {
       const result = await startSharedVantexBot({
         data: { symbol, volume: orderVolume, positionLimit: positionLimitValue },
       });
+      if (!result?.account) {
+        throw new Error("The VANTEX server returned no account state. Sync and try again.");
+      }
       useTerminal.setState(result.account);
     } catch (error) {
       setCommandError(error instanceof Error ? error.message : "Unable to start the bot.");
@@ -261,6 +264,9 @@ export function VantexBot() {
     setCommandError("");
     try {
       const result = await stopSharedVantexBot();
+      if (!result?.account) {
+        throw new Error("The VANTEX server returned no account state. Sync and try again.");
+      }
       useTerminal.setState(result.account);
     } catch (error) {
       setCommandError(error instanceof Error ? error.message : "Unable to stop the bot.");
@@ -343,10 +349,16 @@ export function VantexBot() {
                 </div>
               </div>
 
-              <div className="vantex-control mt-3 flex flex-col gap-3 rounded-xl border border-line bg-desk/80 p-3 sm:flex-row sm:items-center sm:justify-between">
+              <div
+                className={`vantex-control mt-3 flex flex-col gap-3 rounded-xl border border-line bg-desk/80 p-3 sm:flex-row sm:items-center sm:justify-between ${
+                  commandError ? "sm:flex-wrap" : ""
+                }`}
+              >
                 {commandError || running || bot.stopAfterClose ? (
                   <p
-                    className={`min-w-0 text-sm leading-5 ${commandError ? "text-down" : "text-mute"}`}
+                    className={`w-full min-w-0 text-sm leading-5 ${
+                      commandError ? "sm:basis-full sm:flex-none" : "sm:flex-1"
+                    } ${commandError ? "text-down" : "text-mute"}`}
                     role={commandError ? "alert" : "status"}
                   >
                     {status}
@@ -524,6 +536,7 @@ export function VantexBot() {
               </div>
               <VantexAccountOverview
                 balance={balance}
+                bot={bot}
                 leverage={leverage}
                 positions={positions}
               />
@@ -835,10 +848,7 @@ export function VantexBot() {
                   <RunStat label="Wins" value={String(runStats.wins)} />
                   <RunStat label="Losses" value={String(runStats.losses)} />
                   <RunStat label="Closed" value={String(runStats.closes)} />
-                  <RunStat
-                    label={`Simulated win rate · ${SIMULATED_WIN_PERCENT} target`}
-                    value={runStats.winRate}
-                  />
+                  <RunStat label="Simulated win rate" value={runStats.winRate} />
                 </div>
               </section>
             </div>
@@ -846,7 +856,7 @@ export function VantexBot() {
             <div hidden={activeSection !== "positions"}>
               <section id="positions" className="vantex-section-panel rounded-2xl border border-line bg-panel p-5">
                 <h2 className="text-lg font-semibold">Open positions</h2>
-                <VantexOpenPositions positions={positions} />
+                <VantexOpenPositions bot={bot} positions={positions} />
               </section>
             </div>
           </div>
@@ -912,15 +922,20 @@ export function VantexBot() {
 
 const VantexAccountOverview = memo(function VantexAccountOverview({
   balance,
+  bot,
   leverage,
   positions,
 }: {
   balance: number;
+  bot: VantexBotState;
   leverage: number;
   positions: Position[];
 }) {
   useMarketRev();
-  const metrics = accountMetrics(positions, market.quotes, balance, leverage);
+  const displayedPositions = hasFreshLiveQuote(bot.symbol)
+    ? projectVantexPositionMarks(positions, bot, market.quotes)
+    : positions;
+  const metrics = accountMetrics(displayedPositions, market.quotes, balance, leverage);
 
   return (
     <div aria-label="Shared account summary" className="mt-2 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
@@ -1089,13 +1104,18 @@ const VantexStrategyLivePanel = memo(function VantexStrategyLivePanel({
 });
 
 const VantexOpenPositions = memo(function VantexOpenPositions({
+  bot,
   positions,
 }: {
+  bot: VantexBotState;
   positions: Position[];
 }) {
   useMarketRev();
+  const displayedPositions = hasFreshLiveQuote(bot.symbol)
+    ? projectVantexPositionMarks(positions, bot, market.quotes)
+    : positions;
 
-  if (positions.length === 0) {
+  if (displayedPositions.length === 0) {
     return (
       <div className="mt-4 rounded-xl border border-dashed border-line p-5 text-center">
         <p className="font-medium">No open positions</p>
@@ -1105,28 +1125,33 @@ const VantexOpenPositions = memo(function VantexOpenPositions({
 
   return (
     <ul className="mt-4 divide-y divide-line">
-      {positions.map((position) => (
-        <li
-          key={position.ticket}
-          className="flex items-center justify-between gap-3 py-3 first:pt-0"
-        >
-          <div className="min-w-0">
-            <p className="font-medium">
-              {position.symbol}{" "}
-              <span className={position.side === "buy" ? "text-up" : "text-down"}>
-                {position.side.toUpperCase()}
-              </span>
+      {displayedPositions.map((position) => {
+        const profit = floatingOf(position, market.quotes);
+        return (
+          <li
+            key={position.ticket}
+            className="flex items-center justify-between gap-3 py-3 first:pt-0"
+          >
+            <div className="min-w-0">
+              <p className="font-medium">
+                {position.symbol}{" "}
+                <span className={position.side === "buy" ? "text-up" : "text-down"}>
+                  {position.side.toUpperCase()}
+                </span>
+              </p>
+              <p className="mt-1 truncate text-xs text-mute">
+                {position.volume.toFixed(2)} lots ·{" "}
+                {position.comment.startsWith("Vantex") ? "Vantex" : "Manual"} · #{position.ticket}
+              </p>
+            </div>
+            <p
+              className={`shrink-0 font-mono text-sm tabular-nums ${profit < 0 ? "text-down" : "text-accent"}`}
+            >
+              {money(profit)}
             </p>
-            <p className="mt-1 truncate text-xs text-mute">
-              {position.volume.toFixed(2)} lots ·{" "}
-              {position.comment.startsWith("Vantex") ? "Vantex" : "Manual"} · #{position.ticket}
-            </p>
-          </div>
-          <p className="shrink-0 font-mono text-sm tabular-nums">
-            {money(floatingOf(position, market.quotes))}
-          </p>
-        </li>
-      ))}
+          </li>
+        );
+      })}
     </ul>
   );
 });

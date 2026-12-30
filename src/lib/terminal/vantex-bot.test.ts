@@ -7,15 +7,16 @@ import {
 } from "./shared-account.ts";
 import {
   advanceVantexBotTick as advanceVantexBotTickImpl,
+  projectVantexPositionMarks,
   startVantexBot,
   stopVantexBot,
   VANTEX_ENTRY_INTERVAL_MS,
   VANTEX_TICK_MS,
 } from "./vantex-bot.ts";
+import { MARKET_PRICE_TICK_INTERVAL_MS } from "./market-timing.ts";
 import type { LiveQuotesSnapshot } from "./live-quotes.server.ts";
-import { getSymbol } from "./symbols.ts";
-import { simulatedPriceFromPips } from "./simulated-execution.ts";
-import { dealFrom, profitAtClose } from "./trading.ts";
+import { dealFrom, floatingOf, profitAtClose } from "./trading.ts";
+import type { Position } from "./types.ts";
 
 const account: SharedPaperAccount = {
   balance: 10_000,
@@ -34,9 +35,8 @@ function advanceVantexBotTick(
   account: SharedPaperAccount,
   quotes: LiveQuotesSnapshot,
   now: number,
-  draw = 0.2,
 ): SharedPaperAccount | null {
-  return advanceVantexBotTickImpl(account, quotes, now, () => draw);
+  return advanceVantexBotTickImpl(account, quotes, now, () => 0.5);
 }
 
 function snapshot(
@@ -64,7 +64,79 @@ test("inactive bot does not change the account", () => {
   assert.equal(advanceVantexBotTick(account, snapshot(2_000), 2_000), null);
 });
 
-test("server tick opens once and closes at its generated simulated outcome", () => {
+test("BUY and SELL simulated price and P/L marks share the market tick cadence", () => {
+  assert.equal(VANTEX_TICK_MS, MARKET_PRICE_TICK_INTERVAL_MS);
+
+  const started = startVantexBot(account, "EURUSD", 0.01, 2, 10_000);
+  const positions: Position[] = [
+    { ticket: 1, side: "buy" as const, openPrice: 1.08 },
+    { ticket: 2, side: "sell" as const, openPrice: 1.08 },
+  ].map(({ ticket, side, openPrice }) => ({
+    ticket,
+    symbol: "EURUSD",
+    side,
+    volume: 0.01,
+    openPrice,
+    sl: null,
+    tp: null,
+    openTime: 10_000,
+    comment: "Vantex AI bot",
+    simulatedPips: 0,
+    simulatedProfit: 0,
+  }));
+  const state: SharedPaperAccount = {
+    ...started,
+    positions,
+    vantexBot: {
+      ...started.vantexBot,
+      activePositions: positions.map(({ ticket }) => ({
+        ticket,
+        startedAt: 10_000,
+        targetPips: 1_000,
+      })),
+      lastEntryAt: 10_000,
+      lastObservedMid: 1.08,
+      simulatedMid: 1.08,
+      lastTickAt: 10_000,
+    },
+  };
+  const liveQuote = snapshot(10_001, 1.0801).quotes.EURUSD;
+  assert.ok(liveQuote);
+  const displayed = projectVantexPositionMarks(
+    positions,
+    state.vantexBot,
+    { EURUSD: liveQuote },
+    10_001,
+  );
+  assert.ok(displayed[0].simulatedPips! > 0);
+  assert.ok(displayed[0].simulatedProfit! > 0);
+  assert.ok(displayed[1].simulatedPips! < 0);
+  assert.ok(displayed[1].simulatedProfit! < 0);
+
+  const nextTickAt = 10_000 + MARKET_PRICE_TICK_INTERVAL_MS;
+  assert.equal(
+    advanceVantexBotTickImpl(
+      state,
+      snapshot(nextTickAt - 1, 1.0801),
+      nextTickAt - 1,
+      () => 0.5,
+    ),
+    null,
+  );
+
+  const updated = advanceVantexBotTickImpl(
+    state,
+    snapshot(nextTickAt, 1.0801),
+    nextTickAt,
+    () => 0.5,
+  );
+  assert.ok(updated);
+  assert.equal(updated.positions.length, 2);
+  assert.ok(updated.positions.every((position) => position.simulatedPips !== 0));
+  assert.ok(updated.positions.every((position) => position.simulatedProfit !== 0));
+});
+
+test("winning bot trades start negative, turn positive, and record the simulated close", () => {
   const started = startVantexBot(account, "EURUSD", 0.01, 1, 1_000);
   const opened = advanceVantexBotTick(started, snapshot(2_000), 2_000);
   assert.ok(opened);
@@ -72,6 +144,7 @@ test("server tick opens once and closes at its generated simulated outcome", () 
   assert.equal(opened.positions[0].comment, "Vantex AI bot");
   assert.equal(opened.vantexBot.activePositions[0].ticket, opened.positions[0].ticket);
   const openedPosition = opened.positions[0];
+  assert.ok(openedPosition.simulatedProfit !== undefined && openedPosition.simulatedProfit < 0);
 
   const beforeNextTick = 2_000 + VANTEX_TICK_MS - 1;
   assert.equal(
@@ -87,48 +160,73 @@ test("server tick opens once and closes at its generated simulated outcome", () 
   );
   assert.ok(secondTick);
   let latest = secondTick;
-  for (let time = 3_000; time < 10_000; time += VANTEX_TICK_MS) {
+  let turnedPositive = latest.positions.some(
+    (position) => (position.simulatedProfit ?? 0) > 0,
+  );
+  for (
+    let time = secondTickAt + VANTEX_TICK_MS;
+    time < 10_000;
+    time += VANTEX_TICK_MS
+  ) {
     const next = advanceVantexBotTick(latest, snapshot(time), time);
     assert.ok(next);
+    if (next.positions.some((position) => (position.simulatedProfit ?? 0) > 0)) {
+      turnedPositive = true;
+    }
     latest = next;
   }
-  const closeSnapshot = snapshot(10_000);
+  const closeAt = latest.vantexBot.lastTickAt + VANTEX_TICK_MS;
+  const closeSnapshot = snapshot(closeAt);
   const closeQuote = closeSnapshot.quotes.EURUSD;
   assert.ok(closeQuote);
-  const closed = advanceVantexBotTick(latest, closeSnapshot, 10_000);
+  const closed = advanceVantexBotTick(latest, closeSnapshot, closeAt);
   assert.ok(closed);
   assert.equal(closed.positions.length, 0);
   assert.equal(closed.history[0].reason, "close");
-  const spec = getSymbol("EURUSD");
-  assert.ok(spec);
-  const targetPips = opened.vantexBot.activePositions[0].targetPips;
-  assert.ok(targetPips !== null);
+  assert.ok(turnedPositive);
+  assert.ok(closed.history[0].profit > 0);
+  const simulatedMid = closed.vantexBot.simulatedMid;
+  assert.ok(simulatedMid);
   assert.equal(
     closed.history[0].closePrice,
-    simulatedPriceFromPips(openedPosition, spec, targetPips),
+    Math.round((simulatedMid - (closeQuote.ask - closeQuote.bid) / 2) * 100_000) / 100_000,
   );
   assert.equal(
     closed.history[0].profit,
-    profitAtClose(openedPosition, closed.history[0].closePrice, { EURUSD: closeQuote }),
+    Math.round(
+      profitAtClose(openedPosition, closed.history[0].closePrice, { EURUSD: closeQuote }) *
+        100,
+    ) / 100,
   );
   assert.equal(closed.vantexBot.closes, 1);
   assert.equal(closed.vantexBot.wins, 1);
   assert.equal(closed.vantexBot.running, true);
 });
 
-test("simulated outcomes produce positive and negative results from injected draws", () => {
-  function runToClose(draw: number): SharedPaperAccount {
-    let state = startVantexBot(account, "EURUSD", 0.01, 1, 0);
-    for (let now = VANTEX_TICK_MS; state.vantexBot.closes === 0; now += VANTEX_TICK_MS) {
-      const next = advanceVantexBotTick(state, snapshot(now), now, draw);
-      assert.ok(next);
-      state = next;
-    }
-    return state;
-  }
+test("new simulated trades use a 300-pip profit target", () => {
+  const started = startVantexBot(account, "EURUSD", 0.01, 1, 1_000);
+  const opened = advanceVantexBotTick(started, snapshot(2_000), 2_000);
+  assert.ok(opened);
 
-  assert.ok(runToClose(0.2).history[0].profit > 0);
-  assert.ok(runToClose(0.9).history[0].profit < 0);
+  const position = opened.positions[0];
+  assert.ok(position);
+  assert.ok(position.tp !== null);
+  assert.equal(Math.round(Math.abs(position.tp - position.openPrice) / 0.0001), 300);
+  assert.equal(opened.vantexBot.activePositions[0]?.targetPips, 300);
+});
+
+test("new bot trades immediately show the spread as a floating loss", () => {
+  const started = startVantexBot(account, "EURUSD", 0.01, 1, 1_000);
+  const opened = advanceVantexBotTick(started, snapshot(2_000), 2_000);
+  assert.ok(opened);
+
+  const position = opened.positions[0];
+  assert.ok(position);
+  assert.ok(position.simulatedPips !== undefined && position.simulatedPips < 0);
+  assert.ok(position.simulatedProfit !== undefined && position.simulatedProfit < 0);
+  const quote = snapshot(2_000).quotes.EURUSD;
+  assert.ok(quote);
+  assert.equal(floatingOf(position, { EURUSD: quote }), position.simulatedProfit);
 });
 
 test("bot keeps cycling with its configured concurrent-position limit", () => {
@@ -176,49 +274,112 @@ test("bot keeps all open positions on the same side as the active cycle", () => 
     );
     assert.ok(layered);
     assert.deepEqual(layered.positions.map((position) => position.side), [side, side]);
+    assert.deepEqual(layered.positions.map((position) => position.volume), [0.01, 0.01]);
     assert.equal(layered.vantexBot.activePositions.length, 2);
     assert.equal(layered.vantexBot.positionLimit, 2);
   }
 });
 
-test("all open positions receive independent moving simulated marks", () => {
-  let draws = [0.1, 0.35, 0.65, 0.9];
-  const varyingRandom = () => draws.shift() ?? 0.5;
-  let state = startVantexBot(account, "EURUSD", 0.01, 2, 0);
-
-  const first = advanceVantexBotTickImpl(
-    state,
-    snapshot(VANTEX_TICK_MS),
-    VANTEX_TICK_MS,
-    varyingRandom,
+test("same-side Vantex trades with the same lot gain and lose the same amount per price move", () => {
+  const started = startVantexBot(account, "EURUSD", 0.01, 2, 500);
+  const openPositions = [
+    { ticket: 1, symbol: "EURUSD", side: "buy" as const, volume: 0.01, openPrice: 1.0782 },
+    { ticket: 2, symbol: "EURUSD", side: "buy" as const, volume: 0.01, openPrice: 1.0762 },
+  ].map((position) => ({
+    sl: null,
+    tp: null,
+    openTime: 500,
+    comment: "Vantex AI bot",
+    simulatedPips: 0,
+    simulatedProfit: 0,
+    ...position,
+  }));
+  const before = snapshot(1_000, 1.0802);
+  const beforeQuote = before.quotes.EURUSD;
+  assert.ok(beforeQuote);
+  const simulationState: SharedPaperAccount = {
+    ...started,
+    positions: openPositions.map((position, index) => ({
+      ...position,
+      simulatedPips: (index + 1) * 20,
+      simulatedProfit: (index + 1) * 2,
+    })),
+    vantexBot: {
+      ...started.vantexBot,
+      activePositions: openPositions.map((position) => ({
+        ticket: position.ticket,
+        startedAt: 500,
+        targetPips: 500,
+      })),
+      lastEntryAt: 1_000,
+      lastObservedMid: 1.0802,
+      simulatedMid: 1.08025,
+      lastTickAt: 1_000,
+    },
+  };
+  const beforeProfits = simulationState.positions.map((position) =>
+    floatingOf(position, { EURUSD: beforeQuote }),
   );
-  assert.ok(first);
-
-  const second = advanceVantexBotTickImpl(
-    first,
-    snapshot(VANTEX_TICK_MS + VANTEX_ENTRY_INTERVAL_MS),
-    VANTEX_TICK_MS + VANTEX_ENTRY_INTERVAL_MS,
-    varyingRandom,
-  );
-  assert.ok(second);
-  assert.equal(second.positions.length, 2);
-
-  const firstStartedPips = second.positions.map((position) => position.simulatedPips);
-  const laterDraws = [0.15, 0.25, 0.75, 0.85];
-  const laterRandom = () => laterDraws.shift() ?? 0.5;
+  const after = snapshot(1_500, 1.0902);
+  const afterQuote = after.quotes.EURUSD;
+  assert.ok(afterQuote);
   const moved = advanceVantexBotTickImpl(
-    second,
-    snapshot(VANTEX_TICK_MS + VANTEX_ENTRY_INTERVAL_MS + VANTEX_TICK_MS),
-    VANTEX_TICK_MS + VANTEX_ENTRY_INTERVAL_MS + VANTEX_TICK_MS,
-    laterRandom,
+    simulationState,
+    after,
+    1_500,
+    () => 0.5,
   );
   assert.ok(moved);
-  assert.equal(moved.positions.length, 2);
+  const afterProfits = moved.positions.map((position) =>
+    floatingOf(position, { EURUSD: afterQuote }),
+  );
 
-  const laterPips = moved.positions.map((position) => position.simulatedPips);
-  assert.ok(laterPips[0] !== firstStartedPips[0]);
-  assert.ok(laterPips[1] !== firstStartedPips[1]);
-  assert.ok(laterPips[0] !== laterPips[1]);
+  assert.deepEqual(beforeProfits, [2, 4]);
+  const profitDeltas = afterProfits.map((profit, index) => profit - beforeProfits[index]);
+  assert.equal(profitDeltas[0], profitDeltas[1]);
+  assert.ok(profitDeltas[0] >= 10);
+  assert.equal(afterProfits[1] - afterProfits[0], 2);
+});
+
+test("losing Vantex positions close at the five-pip simulated stop", () => {
+  const started = startVantexBot(account, "EURUSD", 0.01, 1, 0);
+  const position = {
+    ticket: 1,
+    symbol: "EURUSD",
+    side: "buy" as const,
+    volume: 0.01,
+    openPrice: 1.08005,
+    sl: 1.07955,
+    tp: 1.08105,
+    openTime: 500,
+    comment: "Vantex AI bot",
+    simulatedPips: -4.9,
+    simulatedProfit: -0.49,
+  };
+  const state: SharedPaperAccount = {
+    ...started,
+    positions: [position],
+    vantexBot: {
+      ...started.vantexBot,
+      activePositions: [{ ticket: 1, startedAt: 500, targetPips: -5 }],
+      lastEntryAt: 500,
+      lastObservedMid: 1.0796,
+      simulatedMid: 1.0796,
+      lastTickAt: 1_000,
+    },
+  };
+  const moved = advanceVantexBotTickImpl(
+    state,
+    snapshot(1_500, 1.0796, -0.1),
+    1_500,
+    () => 0.5,
+  );
+
+  assert.ok(moved);
+  assert.equal(moved.positions.length, 0);
+  assert.equal(moved.vantexBot.losses, 1);
+  assert.ok(moved.history[0].profit < 0);
+  assert.ok(moved.history[0].closePrice <= position.sl!);
 });
 
 test("entry spacing remains enforced after an active position closes early", () => {

@@ -155,10 +155,9 @@ export const startSharedVantexBot = createServerFn({ method: "POST" })
     if (!getSymbol(data.symbol)) throw new Error("Choose a supported trading instrument.");
     const volume = normalizeVolume(data.volume);
     if (volume === null) throw new Error("Lot size must be between 0.01 and 100.00.");
-    const started = await updateVantexBot(context.userId, (account) =>
+    return updateVantexBot(context.userId, (account) =>
       startVantexBot(account, data.symbol, volume, data.positionLimit),
     );
-    return (await syncAccountForUser(context.userId)) ?? started;
   });
 
 export const stopSharedVantexBot = createServerFn({ method: "POST" })

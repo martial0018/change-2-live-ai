@@ -1,0 +1,1 @@
+export const MARKET_PRICE_TICK_INTERVAL_MS = 280;

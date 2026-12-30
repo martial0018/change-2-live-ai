@@ -21,7 +21,7 @@ export const MAX_VANTEX_POSITION_LIMIT = 10;
 
 const vantexBotStateSchema = z
   .object({
-    outcomeModel: z.literal("simulated_75"),
+    outcomeModel: z.literal("simulated_90"),
     running: z.boolean(),
     symbol: z.string().min(1).max(32),
     volume: z.number().finite().min(0.01).max(100),
@@ -49,6 +49,7 @@ const vantexBotStateSchema = z
       .default([]),
     lastEntryAt: z.number().int().nonnegative().nullable().default(null),
     lastObservedMid: z.number().finite().positive().nullable().default(null),
+    simulatedMid: z.number().finite().positive().nullable().default(null),
     stopAfterClose: z.boolean(),
     lastTickAt: z.number().int().nonnegative(),
     events: z.array(vantexBotEventSchema).max(6),
@@ -58,7 +59,7 @@ const vantexBotStateSchema = z
 export const vantexBotSchema = z.preprocess((value) => {
   if (!isRecord(value)) return value;
   const migrated = { ...value };
-  const isSimulatedOutcomeModel = migrated.outcomeModel === "simulated_75";
+  const isSimulatedOutcomeModel = migrated.outcomeModel === "simulated_90";
   const legacyTradeLimit = migrated.tradeLimit;
   const legacyTicket = migrated.ticket;
   const legacySimulation = migrated.simulation;
@@ -73,7 +74,7 @@ export const vantexBotSchema = z.preprocess((value) => {
     migrated.closes = 0;
     migrated.events = [];
   }
-  migrated.outcomeModel = "simulated_75";
+  migrated.outcomeModel = "simulated_90";
   migrated.positionLimit ??=
     typeof legacyTradeLimit === "number" && Number.isSafeInteger(legacyTradeLimit)
       ? Math.min(MAX_VANTEX_POSITION_LIMIT, Math.max(1, legacyTradeLimit))
@@ -115,7 +116,13 @@ export const vantexBotSchema = z.preprocess((value) => {
           },
         ]
       : [];
+  if (!isSimulatedOutcomeModel && Array.isArray(migrated.activePositions)) {
+    migrated.activePositions = migrated.activePositions.map((item) =>
+      isRecord(item) ? { ...item, targetPips: null } : item,
+    );
+  }
   migrated.lastObservedMid ??= null;
+  migrated.simulatedMid ??= null;
   migrated.lastEntryAt ??= null;
   return migrated;
 }, vantexBotStateSchema);
@@ -128,7 +135,7 @@ export const MAX_PAPER_ACCOUNT_BALANCE = 1_000_000_000;
 
 export function createStoppedVantexBot(): VantexBotState {
   return {
-    outcomeModel: "simulated_75",
+    outcomeModel: "simulated_90",
     running: false,
     symbol: "EURUSD",
     volume: 0.01,
@@ -140,6 +147,7 @@ export function createStoppedVantexBot(): VantexBotState {
     activePositions: [],
     lastEntryAt: null,
     lastObservedMid: null,
+    simulatedMid: null,
     stopAfterClose: false,
     lastTickAt: 0,
     events: [],

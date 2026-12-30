@@ -3,6 +3,7 @@ import type { HubConnection } from "@microsoft/signalr";
 import { authEnabled } from "@/lib/auth/client";
 import { market } from "@/lib/terminal/engine";
 import { parseBiquoteStreamTick } from "@/lib/terminal/biquote";
+import { MARKET_PRICE_TICK_INTERVAL_MS } from "@/lib/terminal/market-timing";
 import {
   saveCompanionPaperAccount,
   saveSharedPaperAccount,
@@ -21,7 +22,7 @@ import type { Quote } from "@/lib/terminal/types";
 type MarketRuntimeSource = "meridian" | "fbs" | "vantex";
 
 const IDLE_SYNC_POLL_MS = 1000;
-const RUNNING_BOT_SYNC_POLL_MS = 500;
+const RUNNING_BOT_SYNC_POLL_MS = MARKET_PRICE_TICK_INTERVAL_MS;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);

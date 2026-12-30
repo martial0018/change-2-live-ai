@@ -2,6 +2,7 @@ import { gaussian, hashString, mulberry32 } from "@/lib/terminal/math";
 import { simulatedPriceSeeds } from "@/lib/terminal/price-seed";
 import { getSymbol, pointOf, SYMBOLS } from "@/lib/terminal/symbols";
 import { createCoalescedNotifier } from "./coalesced-notifier.ts";
+import { MARKET_PRICE_TICK_INTERVAL_MS } from "./market-timing.ts";
 import {
   TF_SEC,
   TIMEFRAMES,
@@ -286,7 +287,7 @@ class MarketEngine {
   start() {
     if (this.timer != null) return;
     this.tick();
-    this.timer = setInterval(() => this.tick(), 280);
+    this.timer = setInterval(() => this.tick(), MARKET_PRICE_TICK_INTERVAL_MS);
   }
 
   stop() {

@@ -4,16 +4,37 @@ import type { Position, Side } from "./types.ts";
 
 const SHORT_CLOSE_PIP_BOOST = 1.25;
 const GOLD_PIP_BOOST = 1.2;
-export const SIMULATED_WIN_PROBABILITY = 0.75;
+export const SIMULATED_WIN_PROBABILITY = 0.9;
+export const SIMULATED_LOSS_CUT_PIPS = 5;
+export const SIMULATED_PROFIT_TARGET_PIPS = 300;
 
-function maxMarketMovePips(position: Position, spec: SymbolSpec, durationMs: number): number {
+function maxMarketMovePips(price: number, spec: SymbolSpec, durationMs: number): number {
   const goldBoost = spec.id === "XAUUSD" ? GOLD_PIP_BOOST : 1;
   return (
-    ((position.openPrice * spec.hourlyVol * Math.sqrt(durationMs / 3_600_000)) /
-      pipSizeOf(spec)) *
+    ((price * spec.hourlyVol * Math.sqrt(durationMs / 3_600_000)) / pipSizeOf(spec)) *
     SHORT_CLOSE_PIP_BOOST *
     goldBoost
   );
+}
+
+export function randomMarketMovePips(
+  price: number,
+  spec: SymbolSpec,
+  durationMs: number,
+  random: () => number = Math.random,
+  driftDirection: -1 | 1 | null = null,
+): number {
+  if (!Number.isFinite(price) || price <= 0) {
+    throw new Error("Market price must be a positive finite value.");
+  }
+  if (!Number.isFinite(durationMs) || durationMs < 0) {
+    throw new Error("Trade duration must be a non-negative finite value.");
+  }
+  const maxMovePips = maxMarketMovePips(price, spec, durationMs);
+  const noise = (random() * 2 - 1) * maxMovePips;
+  const drift = driftDirection === null ? 0 : driftDirection * maxMovePips * 0.8;
+  const step = noise + drift;
+  return step === 0 ? 0 : Math.round(step * 10) / 10;
 }
 
 function clampTradePips(position: Position, pips: number, pipSize: number): number {
@@ -35,7 +56,7 @@ export function randomClosePips(
   }
   const pipSize = pipSizeOf(spec);
   // Market volatility accumulates with the square root of elapsed time.
-  const maxMovePips = maxMarketMovePips(position, spec, durationMs);
+  const maxMovePips = maxMarketMovePips(position.openPrice, spec, durationMs);
   const draw = random();
   const isWinningOutcome = draw < SIMULATED_WIN_PROBABILITY;
   const magnitudeDraw = isWinningOutcome
@@ -45,7 +66,10 @@ export function randomClosePips(
   const movePips = minMovePips + magnitudeDraw * (maxMovePips - minMovePips);
   const randomMovePips = isWinningOutcome ? movePips : -movePips;
   const roundedPips = randomMovePips === 0 ? 0 : Math.round(randomMovePips * 10) / 10;
-  return clampTradePips(position, roundedPips, pipSize);
+  return Math.max(
+    -SIMULATED_LOSS_CUT_PIPS,
+    clampTradePips(position, roundedPips, pipSize),
+  );
 }
 
 export function randomWalkPips(
@@ -62,7 +86,7 @@ export function randomWalkPips(
     throw new Error("Trade duration must be a non-negative finite value.");
   }
   const pipSize = pipSizeOf(spec);
-  const step = (random() * 2 - 1) * maxMarketMovePips(position, spec, durationMs);
+  const step = (random() * 2 - 1) * maxMarketMovePips(position.openPrice, spec, durationMs);
   const roundedPips = Math.round((currentPips + step) * 10) / 10;
   return clampTradePips(position, roundedPips, pipSize);
 }

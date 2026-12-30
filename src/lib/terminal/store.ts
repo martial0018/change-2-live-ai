@@ -5,7 +5,10 @@ import { market } from "@/lib/terminal/engine";
 import { isFreshLiveQuote } from "@/lib/terminal/live-execution";
 import { formatMoney, formatPrice, normalizeVolume, roundPx } from "@/lib/terminal/math";
 import { getSymbol } from "@/lib/terminal/symbols";
-import { simulatedPriceFromPips, simulatedProfitOf } from "@/lib/terminal/simulated-execution";
+import {
+  simulatedPriceFromPips,
+  simulatedProfitOf,
+} from "@/lib/terminal/simulated-execution";
 import {
   accountMetrics,
   dealFrom,
@@ -130,7 +133,6 @@ type TerminalState = {
   clearChartCommand: () => void;
   resetAccount: () => void;
   placeMarket: (req: MarketRequest) => ActionResult;
-  updateSimulatedPips: (ticket: number, pips: number) => ActionResult;
   placePending: (req: PendingRequest) => ActionResult;
   closePosition: (
     ticket: number,
@@ -353,29 +355,6 @@ export const useTerminal = create<TerminalState>()(
         return { ok: true };
       },
 
-      updateSimulatedPips: (ticket, pips) => {
-        const fail = (error: string): ActionResult => {
-          set({ toast: error });
-          return { ok: false, error };
-        };
-        if (!Number.isFinite(pips)) return fail("Trade close values are invalid.");
-        const position = get().positions.find((item) => item.ticket === ticket);
-        const spec = position ? getSymbol(position.symbol) : undefined;
-        if (!position || !position.comment.startsWith("Vantex") || !spec) {
-          return fail("Vantex position is not available to mark.");
-        }
-        const closePrice = simulatedPriceFromPips(position, spec, pips);
-        const profit = profitAtClose(position, closePrice, market.quotes);
-        set((state) => ({
-          positions: state.positions.map((item) =>
-            item.ticket === ticket
-              ? { ...item, simulatedPips: pips, simulatedProfit: profit }
-              : item,
-          ),
-        }));
-        return { ok: true };
-      },
-
       placePending: (req) => {
         const fail = (error: string): ActionResult => {
           set((s) => ({
@@ -431,12 +410,8 @@ export const useTerminal = create<TerminalState>()(
         const spec = pos ? getSymbol(pos.symbol) : undefined;
         const quote = pos ? market.quotes[pos.symbol] : undefined;
         if (!pos || !spec) return fail("Position is not available to close.");
-        const hasSimulatedMark =
-          pos.comment.startsWith("Vantex") &&
-          typeof pos.simulatedPips === "number" &&
-          Number.isFinite(pos.simulatedPips) &&
-          typeof pos.simulatedProfit === "number" &&
-          Number.isFinite(pos.simulatedProfit);
+        const isVantexPosition = pos.comment.startsWith("Vantex");
+        const hasSimulatedMark = simulatedProfitOf(pos) !== undefined;
         if (
           executionMode === "simulated" &&
           (typeof simulatedPips !== "number" || !Number.isFinite(simulatedPips))
@@ -447,7 +422,7 @@ export const useTerminal = create<TerminalState>()(
           return fail("Position is not available to close.");
         }
         const requiresFreshQuote =
-          executionMode === "live" || (pos.comment.startsWith("Vantex") && !hasSimulatedMark);
+          executionMode === "live" || (isVantexPosition && !hasSimulatedMark);
         if (requiresFreshQuote && !isFreshLiveQuote(pos.symbol, quote, market.feedStatus)) {
           return fail("A fresh live quote is required to close this Vantex position.");
         }
@@ -831,12 +806,7 @@ export const useTerminal = create<TerminalState>()(
           const spec = getSymbol(pos.symbol);
           const q = quotes[pos.symbol];
           if (!spec || !q) break;
-          const hasSimulatedMark =
-            pos.comment.startsWith("Vantex") &&
-            typeof pos.simulatedPips === "number" &&
-            Number.isFinite(pos.simulatedPips) &&
-            typeof pos.simulatedProfit === "number" &&
-            Number.isFinite(pos.simulatedProfit);
+          const hasSimulatedMark = simulatedProfitOf(pos) !== undefined;
           const closePx = hasSimulatedMark
             ? simulatedPriceFromPips(pos, spec, pos.simulatedPips!)
             : pos.side === "buy"

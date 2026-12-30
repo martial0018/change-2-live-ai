@@ -4,6 +4,7 @@ import { getSymbol, pipSizeOf } from "./symbols.ts";
 import {
   interpolatePips,
   randomClosePips,
+  randomMarketMovePips,
   randomTradeSide,
   randomWalkPips,
   SIMULATED_WIN_PROBABILITY,
@@ -36,9 +37,9 @@ test("short simulated closes scale pip movement to elapsed market volatility", (
   const eightSeconds = randomClosePips(trade, spec, 8_000, () => 0.5);
 
   assert.equal(oneSecond, 0.1);
-  assert.equal(fourSeconds, 0.3);
-  assert.equal(eightSeconds, 0.4);
-  assert.equal(randomClosePips(trade, spec, 8_000, () => 0.875), -0.3);
+  assert.equal(fourSeconds, 0.2);
+  assert.equal(eightSeconds, 0.3);
+  assert.equal(randomClosePips(trade, spec, 8_000, () => 0.95), -0.3);
   assert.equal(randomClosePips(trade, spec, 0, () => 1), 0);
   assert.throws(() => randomClosePips(trade, spec, -1), /duration/);
 
@@ -49,7 +50,10 @@ test("short simulated closes scale pip movement to elapsed market volatility", (
     sl: gold.basePrice - 1,
     tp: gold.basePrice + 1,
   });
-  assert.equal(randomClosePips(goldTrade, gold, 8_000, () => 0.749999), 59.1);
+  assert.equal(randomClosePips(goldTrade, gold, 8_000, () => 0.899999), 59.1);
+
+  const wideStops = position({ sl: 1, tp: 2 });
+  assert.equal(randomClosePips(wideStops, spec, 3_600_000, () => 1), -5);
 });
 
 test("random simulated closes reach the requested win probability", () => {
@@ -82,6 +86,23 @@ test("gold random walk can swing between losing and profitable pips", () => {
   assert.ok(losingPips < 0);
 });
 
+test("shared synthetic market moves are random but generated once for each price step", () => {
+  const eurUsd = getSymbol("EURUSD")!;
+
+  assert.equal(randomMarketMovePips(1.08, eurUsd, 500, () => 0.5), 0);
+  assert.equal(randomMarketMovePips(1.08, eurUsd, 500, () => 1), 0.1);
+  assert.equal(randomMarketMovePips(1.08, eurUsd, 500, () => 0), -0.1);
+  assert.equal(randomMarketMovePips(1.08, eurUsd, 0, () => 1), 0);
+  assert.throws(() => randomMarketMovePips(0, eurUsd, 500), /price/);
+});
+
+test("shared market drift follows the selected cycle outcome", () => {
+  const eurUsd = getSymbol("EURUSD")!;
+
+  assert.ok(randomMarketMovePips(1.08, eurUsd, 5_000, () => 0.5, 1) > 0);
+  assert.ok(randomMarketMovePips(1.08, eurUsd, 5_000, () => 0.5, -1) < 0);
+});
+
 test("gold trade direction follows independent random outcomes", () => {
   assert.equal(randomTradeSide(() => 0), "buy");
   assert.equal(randomTradeSide(() => 0.99), "sell");
@@ -112,12 +133,11 @@ test("simulated pips interpolate gradually and clamp progress", () => {
   assert.equal(interpolatePips(40, -1), 0);
 });
 
-test("shared Vantex marks return their exact stored simulated profit", () => {
+test("Vantex positions use their stored synthetic profit mark", () => {
   assert.equal(simulatedProfitOf(position({ simulatedPips: 10, simulatedProfit: 12.34 })), 12.34);
   assert.equal(
     simulatedProfitOf(position({ comment: "Manual", simulatedProfit: 12.34 })),
     undefined,
   );
-  assert.equal(simulatedProfitOf(position({ simulatedProfit: 12.34 })), undefined);
   assert.equal(simulatedProfitOf(position({ simulatedProfit: Number.NaN })), undefined);
 });

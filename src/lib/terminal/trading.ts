@@ -1,6 +1,6 @@
 import { formatMoney, formatPrice, roundPx } from "./math.ts";
 import { simulatedProfitOf } from "./simulated-execution.ts";
-import { getSymbol, type QuoteCcy, type SymbolSpec } from "./symbols.ts";
+import { getSymbol, pipSizeOf, type QuoteCcy, type SymbolSpec } from "./symbols.ts";
 import type { CloseReason, HistoryDeal, PendingKind, Position, Quote, Side } from "./types.ts";
 
 export type QuoteBook = Record<string, Quote>;
@@ -46,6 +46,20 @@ export function profitAtClose(pos: Position, closePrice: number, quotes: QuoteBo
   const dir = pos.side === "buy" ? 1 : -1;
   const raw = (closePrice - pos.openPrice) * dir * pos.volume * spec.contractSize;
   return toUsd(raw, spec.quote, quotes);
+}
+
+export function markSimulatedPositionAtClose(
+  pos: Position,
+  closePrice: number,
+  spec: SymbolSpec,
+  quotes: QuoteBook,
+): Position & { simulatedPips: number; simulatedProfit: number } {
+  const direction = pos.side === "buy" ? 1 : -1;
+  return {
+    ...pos,
+    simulatedPips: ((closePrice - pos.openPrice) * direction) / pipSizeOf(spec),
+    simulatedProfit: Math.round(profitAtClose(pos, closePrice, quotes) * 100) / 100,
+  };
 }
 
 export function floatingOf(pos: Position, quotes: QuoteBook): number {
