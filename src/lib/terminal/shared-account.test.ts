@@ -108,6 +108,7 @@ test("legacy Vantex bot state migrates its active trade count to a position limi
       ticket: 100_000,
       startedAt: state.simulation.startedAt,
       targetPips: state.simulation.targetPips,
+      simulatedMidOffset: null,
     },
   ]);
 });
@@ -156,7 +157,7 @@ test("Vantex migrates previously persisted per-position simulation state", () =>
     },
   });
   assert.deepEqual(migrated.vantexBot.activePositions, [
-    { ticket: 100_000, startedAt, targetPips: null },
+    { ticket: 100_000, startedAt, targetPips: null, simulatedMidOffset: null },
   ]);
 });
 

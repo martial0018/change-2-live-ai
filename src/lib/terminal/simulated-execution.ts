@@ -8,6 +8,10 @@ export const SIMULATED_WIN_PROBABILITY = 0.9;
 export const SIMULATED_LOSS_CUT_PIPS = 5;
 export const SIMULATED_PROFIT_TARGET_PIPS = 300;
 
+export function profitTargetPipsFor(spec: SymbolSpec): number {
+  return spec.id === "BTCUSD" ? 3_000 : SIMULATED_PROFIT_TARGET_PIPS;
+}
+
 function maxMarketMovePips(price: number, spec: SymbolSpec, durationMs: number): number {
   const goldBoost = spec.id === "XAUUSD" ? GOLD_PIP_BOOST : 1;
   return (

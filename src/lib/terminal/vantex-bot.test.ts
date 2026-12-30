@@ -35,8 +35,9 @@ function advanceVantexBotTick(
   account: SharedPaperAccount,
   quotes: LiveQuotesSnapshot,
   now: number,
+  random: () => number = () => 0.5,
 ): SharedPaperAccount | null {
-  return advanceVantexBotTickImpl(account, quotes, now, () => 0.5);
+  return advanceVantexBotTickImpl(account, quotes, now, random);
 }
 
 function snapshot(
@@ -93,6 +94,7 @@ test("BUY and SELL simulated price and P/L marks share the market tick cadence",
         ticket,
         startedAt: 10_000,
         targetPips: 1_000,
+        simulatedMidOffset: null,
       })),
       lastEntryAt: 10_000,
       lastObservedMid: 1.08,
@@ -215,6 +217,77 @@ test("new simulated trades use a 300-pip profit target", () => {
   assert.equal(opened.vantexBot.activePositions[0]?.targetPips, 300);
 });
 
+test("new BTC trades use a 3000-pip target", () => {
+  const started = startVantexBot(account, "BTCUSD", 0.01, 1, 1_000);
+  const btcSnapshot: LiveQuotesSnapshot = {
+    ...snapshot(2_000),
+    quotes: {
+      BTCUSD: {
+        bid: 67_499.99,
+        ask: 67_500.01,
+        time: 2_000,
+        dayChangePercent: 0.25,
+      },
+    },
+  };
+  const opened = advanceVantexBotTick(started, btcSnapshot, 2_000);
+  assert.ok(opened);
+
+  const position = opened.positions[0];
+  assert.ok(position);
+  assert.ok(position.tp !== null);
+  assert.equal(Math.round(Math.abs(position.tp - position.openPrice) / 0.01), 3_000);
+  assert.equal(opened.vantexBot.activePositions[0]?.targetPips, 3_000);
+});
+
+test("BUY and SELL entries use the live quote even when simulated price has drifted", () => {
+  const btcSnapshot: LiveQuotesSnapshot = {
+    ...snapshot(2_000),
+    quotes: {
+      BTCUSD: {
+        bid: 67_499.99,
+        ask: 67_500.01,
+        time: 2_000,
+        dayChangePercent: 0.25,
+      },
+    },
+  };
+  const btcQuote = btcSnapshot.quotes.BTCUSD;
+  assert.ok(btcQuote);
+  const cases = [
+    { randomValue: 0, side: "buy" as const, expectedPrice: 67_500.01 },
+    { randomValue: 0.99, side: "sell" as const, expectedPrice: 67_499.99 },
+  ];
+
+  for (const { randomValue, side, expectedPrice } of cases) {
+    const started = startVantexBot(account, "BTCUSD", 0.01, 1, 1_000);
+    const drifted = {
+      ...started,
+      vantexBot: {
+        ...started.vantexBot,
+        simulatedMid: 67_700,
+        lastObservedMid: side === "buy" ? 67_499 : 67_501,
+      },
+    };
+    const opened = advanceVantexBotTick(
+      drifted,
+      btcSnapshot,
+      2_000,
+      () => randomValue,
+    );
+    assert.ok(opened);
+    assert.equal(opened.positions[0]?.side, side);
+    assert.equal(opened.positions[0]?.openPrice, expectedPrice);
+    const displayed = projectVantexPositionMarks(
+      opened.positions,
+      opened.vantexBot,
+      { BTCUSD: btcQuote },
+      2_000,
+    );
+    assert.equal(displayed[0]?.simulatedProfit, opened.positions[0]?.simulatedProfit);
+  }
+});
+
 test("new bot trades immediately show the spread as a floating loss", () => {
   const started = startVantexBot(account, "EURUSD", 0.01, 1, 1_000);
   const opened = advanceVantexBotTick(started, snapshot(2_000), 2_000);
@@ -310,6 +383,7 @@ test("same-side Vantex trades with the same lot gain and lose the same amount pe
         ticket: position.ticket,
         startedAt: 500,
         targetPips: 500,
+        simulatedMidOffset: null,
       })),
       lastEntryAt: 1_000,
       lastObservedMid: 1.0802,
@@ -361,7 +435,9 @@ test("losing Vantex positions close at the five-pip simulated stop", () => {
     positions: [position],
     vantexBot: {
       ...started.vantexBot,
-      activePositions: [{ ticket: 1, startedAt: 500, targetPips: -5 }],
+      activePositions: [
+        { ticket: 1, startedAt: 500, targetPips: -5, simulatedMidOffset: null },
+      ],
       lastEntryAt: 500,
       lastObservedMid: 1.0796,
       simulatedMid: 1.0796,

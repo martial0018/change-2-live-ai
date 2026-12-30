@@ -42,6 +42,7 @@ const vantexBotStateSchema = z
             ticket: z.number().int().positive(),
             startedAt: z.number().int().nonnegative().nullable(),
             targetPips: z.number().finite().nullable().default(null),
+            simulatedMidOffset: z.number().finite().nullable().default(null),
           })
           .strict(),
       )
@@ -97,6 +98,11 @@ export const vantexBotSchema = z.preprocess((value) => {
               : typeof simulation?.targetPips === "number"
                 ? simulation.targetPips
                 : null,
+          simulatedMidOffset:
+            typeof item.simulatedMidOffset === "number" &&
+            Number.isFinite(item.simulatedMidOffset)
+              ? item.simulatedMidOffset
+              : null,
         };
       })
     : typeof legacyTicket === "number"
@@ -113,12 +119,13 @@ export const vantexBotSchema = z.preprocess((value) => {
               isRecord(legacySimulation) && typeof legacySimulation.targetPips === "number"
                 ? legacySimulation.targetPips
                 : null,
+            simulatedMidOffset: null,
           },
         ]
       : [];
   if (!isSimulatedOutcomeModel && Array.isArray(migrated.activePositions)) {
     migrated.activePositions = migrated.activePositions.map((item) =>
-      isRecord(item) ? { ...item, targetPips: null } : item,
+      isRecord(item) ? { ...item, targetPips: null, simulatedMidOffset: null } : item,
     );
   }
   migrated.lastObservedMid ??= null;

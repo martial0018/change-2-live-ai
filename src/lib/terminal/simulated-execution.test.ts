@@ -7,6 +7,7 @@ import {
   randomMarketMovePips,
   randomTradeSide,
   randomWalkPips,
+  profitTargetPipsFor,
   SIMULATED_WIN_PROBABILITY,
   simulatedPriceFromPips,
   simulatedProfitOf,
@@ -106,6 +107,12 @@ test("shared market drift follows the selected cycle outcome", () => {
 test("gold trade direction follows independent random outcomes", () => {
   assert.equal(randomTradeSide(() => 0), "buy");
   assert.equal(randomTradeSide(() => 0.99), "sell");
+});
+
+test("only BTC uses the 3000-pip simulated profit target", () => {
+  assert.equal(profitTargetPipsFor(getSymbol("BTCUSD")!), 3_000);
+  assert.equal(profitTargetPipsFor(getSymbol("XAUUSD")!), 300);
+  assert.equal(profitTargetPipsFor(getSymbol("EURUSD")!), 300);
 });
 
 test("simulated price moves follow trade side and instrument pip size", () => {
