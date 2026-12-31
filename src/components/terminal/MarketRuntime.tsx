@@ -139,17 +139,25 @@ export function MarketRuntime({ source = "meridian" }: { source?: MarketRuntimeS
     let lastSavedSnapshot = "";
 
     const captureSnapshot = () => selectSharedPaperAccount(useTerminal.getState());
+    const quotesForSync = () => {
+      if (market.feedStatus.source !== "Biquote" || !market.feedStatus.connected) {
+        return null;
+      }
+      const quotes: Record<string, Quote> = {};
+      for (const { id } of SYMBOLS) {
+        const quote = market.quotes[id];
+        if (isFreshLiveQuote(id, quote, market.feedStatus)) {
+          quotes[id] = quote;
+        }
+      }
+      return quotes;
+    };
     const syncAccount = () => {
-      const { symbol } = useTerminal.getState().vantexBot;
-      const quote = market.quotes[symbol];
-      const botQuote =
-        quote && isFreshLiveQuote(symbol, quote, market.feedStatus)
-          ? { symbol, ...quote }
-          : null;
+      const quotes = quotesForSync();
       return source === "vantex"
-        ? syncSharedPaperAccount({ data: { quote: botQuote } })
+        ? syncSharedPaperAccount({ data: { quotes } })
         : syncCompanionPaperAccount({
-            data: { app: source, credential, quote: botQuote },
+            data: { app: source, credential, quotes },
           });
     };
     const saveAccount = (expectedRevision: number, account: SharedPaperAccount) =>
@@ -400,9 +408,7 @@ export function MarketRuntime({ source = "meridian" }: { source?: MarketRuntimeS
       const tick = parseBiquoteStreamTick(payload);
       if (!tick) return;
       lastStreamUpdate.set(tick.symbol, Date.now());
-      const unavailable = market.feedStatus.unavailable.filter(
-        (symbol) => symbol !== tick.symbol,
-      );
+      const unavailable = market.feedStatus.unavailable.filter((symbol) => symbol !== tick.symbol);
       market.applyBiquoteQuotes({ [tick.symbol]: tick.quote }, unavailable);
     };
 

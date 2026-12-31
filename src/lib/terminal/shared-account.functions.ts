@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
-import { getLiveQuotesSnapshot } from "./live-quotes.server";
+import { LIVE_QUOTE_MAX_AGE_MS } from "./live-execution";
 import { normalizeVolume } from "./math";
 import {
   MAX_VANTEX_POSITION_LIMIT,
@@ -11,34 +11,30 @@ import {
   type SharedPaperAccount,
 } from "./shared-account";
 import { persistSharedPaperAccount } from "./shared-account.persistence";
-import { getSymbol } from "./symbols";
-import {
-  advanceVantexBotTick,
-  startVantexBot,
-  stopVantexBot,
-  VANTEX_TICK_MS,
-} from "./vantex-bot";
+import { getSymbol, SYMBOLS } from "./symbols";
+import type { Quote } from "./types";
+import { advanceVantexBotTick, startVantexBot, stopVantexBot, VANTEX_TICK_MS } from "./vantex-bot";
 
 type StoredAccountRow = {
   revision: number;
   state: unknown;
 };
 
-const botQuoteInputSchema = z
-  .object({
-    symbol: z.string().min(1).max(32),
-    bid: z.number().finite().positive(),
-    ask: z.number().finite().positive(),
-    time: z.number().finite().positive(),
-    dayChangePercent: z.number().finite().optional(),
-    high: z.number().finite().optional(),
-    low: z.number().finite().optional(),
-  })
-  .strict()
-  .refine((quote) => quote.ask >= quote.bid);
-type BotQuoteInput = z.infer<typeof botQuoteInputSchema>;
-
-const BOT_CLIENT_QUOTE_MAX_AGE_MS = 15_000;
+const botQuotesInputSchema = z.record(
+  z.string().refine((symbol) => getSymbol(symbol) !== undefined),
+  z
+    .object({
+      bid: z.number().finite().positive(),
+      ask: z.number().finite().positive(),
+      time: z.number().finite().positive(),
+      dayChangePercent: z.number().finite().optional(),
+      high: z.number().finite().optional(),
+      low: z.number().finite().optional(),
+    })
+    .strict()
+    .refine((quote) => quote.ask >= quote.bid),
+);
+type BotQuotesInput = z.infer<typeof botQuotesInputSchema>;
 
 function parseStoredAccount(value: unknown): SharedPaperAccount {
   return parseSharedPaperAccount(value);
@@ -88,12 +84,10 @@ async function updateVantexBot(
 
 export const syncSharedPaperAccount = createServerFn({ method: "POST" })
   .validator((input: unknown) =>
-    z.object({ quote: botQuoteInputSchema.nullable() }).strict().parse(input),
+    z.object({ quotes: botQuotesInputSchema.nullable() }).strict().parse(input),
   )
   .middleware([authMiddleware])
-  .handler(async ({ context, data }) =>
-    syncAccountForUser(context.userId, data.quote),
-  );
+  .handler(async ({ context, data }) => syncAccountForUser(context.userId, data.quotes));
 
 const startBotInputSchema = z
   .object({
@@ -104,18 +98,14 @@ const startBotInputSchema = z
   .strict();
 
 const companionAppSchema = z.enum(["fbs", "meridian"]);
-const companionCredentialSchema = z
-  .string()
-  .regex(/^[A-Za-z0-9_-]{43}$/);
-const pairingCodeSchema = z
-  .string()
-  .regex(/^[A-Za-z0-9_-]{43}$/);
+const companionCredentialSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
+const pairingCodeSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 
 const companionInputSchema = z
   .object({
     app: companionAppSchema,
     credential: companionCredentialSchema,
-    quote: botQuoteInputSchema.nullable().optional(),
+    quotes: botQuotesInputSchema.nullable().optional(),
   })
   .strict();
 
@@ -123,9 +113,7 @@ export const createCompanionPairingCode = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
     const sql = await getSql();
-    const { createCompanionPairingCode: createCode } = await import(
-      "./companion-pairing.server"
-    );
+    const { createCompanionPairingCode: createCode } = await import("./companion-pairing.server");
     return createCode(sql, context.userId);
   });
 
@@ -142,9 +130,7 @@ export const redeemCompanionPairingCode = createServerFn({ method: "POST" })
     const { assertSameSiteRequest } = await import("../auth/isolation.server");
     assertSameSiteRequest();
     const sql = await getSql();
-    const { redeemCompanionPairingCode: redeemCode } = await import(
-      "./companion-pairing.server"
-    );
+    const { redeemCompanionPairingCode: redeemCode } = await import("./companion-pairing.server");
     return redeemCode(sql, data.code, data.app);
   });
 
@@ -165,7 +151,7 @@ export const syncCompanionPaperAccount = createServerFn({ method: "POST" })
     const sql = await getSql();
     const { requireCompanionUserId } = await import("./companion-pairing.server");
     const userId = await requireCompanionUserId(sql, data.credential, data.app);
-    return syncAccountForUser(userId, data.quote ?? null);
+    return syncAccountForUser(userId, data.quotes ?? null);
   });
 
 export const startSharedVantexBot = createServerFn({ method: "POST" })
@@ -248,10 +234,7 @@ async function saveAccountForUser(
   };
 }
 
-async function syncAccountForUser(
-  userId: string,
-  clientQuote: BotQuoteInput | null,
-) {
+async function syncAccountForUser(userId: string, clientQuotes: BotQuotesInput | null) {
   const stored = await readStoredAccount(userId);
   if (
     !stored ||
@@ -262,21 +245,22 @@ async function syncAccountForUser(
   }
 
   const botSymbol = stored.account.vantexBot.symbol;
-  if (
-    !clientQuote ||
-    clientQuote.symbol !== botSymbol ||
-    Math.abs(Date.now() - clientQuote.time) > BOT_CLIENT_QUOTE_MAX_AGE_MS
-  ) {
-    return stored;
+  const quotes: Partial<Record<string, Quote>> = {};
+  const now = Date.now();
+  for (const [symbol, quote] of Object.entries(clientQuotes ?? {})) {
+    if (Math.abs(now - quote.time) <= LIVE_QUOTE_MAX_AGE_MS) {
+      quotes[symbol] = quote;
+    }
   }
 
-  const serverSnapshot = await getLiveQuotesSnapshot();
-  const { symbol, ...quote } = clientQuote;
+  if (!quotes[botSymbol]) return stored;
+
   const snapshot = {
-    ...serverSnapshot,
+    source: "Biquote" as const,
     connected: true,
-    quotes: { ...serverSnapshot.quotes, [symbol]: quote },
-    unavailable: serverSnapshot.unavailable.filter((item) => item !== symbol),
+    quotes,
+    unavailable: SYMBOLS.filter(({ id }) => !quotes[id]).map(({ id }) => id),
+    error: null,
   };
   const nextAccount = advanceVantexBotTick(stored.account, snapshot);
   if (!nextAccount) return stored;
