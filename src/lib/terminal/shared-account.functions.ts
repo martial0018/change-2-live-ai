@@ -24,6 +24,22 @@ type StoredAccountRow = {
   state: unknown;
 };
 
+const botQuoteInputSchema = z
+  .object({
+    symbol: z.string().min(1).max(32),
+    bid: z.number().finite().positive(),
+    ask: z.number().finite().positive(),
+    time: z.number().finite().positive(),
+    dayChangePercent: z.number().finite().optional(),
+    high: z.number().finite().optional(),
+    low: z.number().finite().optional(),
+  })
+  .strict()
+  .refine((quote) => quote.ask >= quote.bid);
+type BotQuoteInput = z.infer<typeof botQuoteInputSchema>;
+
+const BOT_CLIENT_QUOTE_MAX_AGE_MS = 15_000;
+
 function parseStoredAccount(value: unknown): SharedPaperAccount {
   return parseSharedPaperAccount(value);
 }
@@ -71,8 +87,13 @@ async function updateVantexBot(
 }
 
 export const syncSharedPaperAccount = createServerFn({ method: "POST" })
+  .validator((input: unknown) =>
+    z.object({ quote: botQuoteInputSchema.nullable() }).strict().parse(input),
+  )
   .middleware([authMiddleware])
-  .handler(async ({ context }) => syncAccountForUser(context.userId));
+  .handler(async ({ context, data }) =>
+    syncAccountForUser(context.userId, data.quote),
+  );
 
 const startBotInputSchema = z
   .object({
@@ -94,6 +115,7 @@ const companionInputSchema = z
   .object({
     app: companionAppSchema,
     credential: companionCredentialSchema,
+    quote: botQuoteInputSchema.nullable().optional(),
   })
   .strict();
 
@@ -143,7 +165,7 @@ export const syncCompanionPaperAccount = createServerFn({ method: "POST" })
     const sql = await getSql();
     const { requireCompanionUserId } = await import("./companion-pairing.server");
     const userId = await requireCompanionUserId(sql, data.credential, data.app);
-    return syncAccountForUser(userId);
+    return syncAccountForUser(userId, data.quote ?? null);
   });
 
 export const startSharedVantexBot = createServerFn({ method: "POST" })
@@ -226,7 +248,10 @@ async function saveAccountForUser(
   };
 }
 
-async function syncAccountForUser(userId: string) {
+async function syncAccountForUser(
+  userId: string,
+  clientQuote: BotQuoteInput | null,
+) {
   const stored = await readStoredAccount(userId);
   if (
     !stored ||
@@ -236,7 +261,23 @@ async function syncAccountForUser(userId: string) {
     return stored;
   }
 
-  const snapshot = await getLiveQuotesSnapshot();
+  const botSymbol = stored.account.vantexBot.symbol;
+  if (
+    !clientQuote ||
+    clientQuote.symbol !== botSymbol ||
+    Math.abs(Date.now() - clientQuote.time) > BOT_CLIENT_QUOTE_MAX_AGE_MS
+  ) {
+    return stored;
+  }
+
+  const serverSnapshot = await getLiveQuotesSnapshot();
+  const { symbol, ...quote } = clientQuote;
+  const snapshot = {
+    ...serverSnapshot,
+    connected: true,
+    quotes: { ...serverSnapshot.quotes, [symbol]: quote },
+    unavailable: serverSnapshot.unavailable.filter((item) => item !== symbol),
+  };
   const nextAccount = advanceVantexBotTick(stored.account, snapshot);
   if (!nextAccount) return stored;
 

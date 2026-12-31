@@ -3,6 +3,7 @@ import type { HubConnection } from "@microsoft/signalr";
 import { authEnabled } from "@/lib/auth/client";
 import { market } from "@/lib/terminal/engine";
 import { parseBiquoteStreamTick } from "@/lib/terminal/biquote";
+import { isFreshLiveQuote } from "@/lib/terminal/live-execution";
 import { MARKET_PRICE_TICK_INTERVAL_MS } from "@/lib/terminal/market-timing";
 import {
   saveCompanionPaperAccount,
@@ -138,12 +139,19 @@ export function MarketRuntime({ source = "meridian" }: { source?: MarketRuntimeS
     let lastSavedSnapshot = "";
 
     const captureSnapshot = () => selectSharedPaperAccount(useTerminal.getState());
-    const syncAccount = () =>
-      source === "vantex"
-        ? syncSharedPaperAccount()
+    const syncAccount = () => {
+      const { symbol } = useTerminal.getState().vantexBot;
+      const quote = market.quotes[symbol];
+      const botQuote =
+        quote && isFreshLiveQuote(symbol, quote, market.feedStatus)
+          ? { symbol, ...quote }
+          : null;
+      return source === "vantex"
+        ? syncSharedPaperAccount({ data: { quote: botQuote } })
         : syncCompanionPaperAccount({
-            data: { app: source, credential },
+            data: { app: source, credential, quote: botQuote },
           });
+    };
     const saveAccount = (expectedRevision: number, account: SharedPaperAccount) =>
       source === "vantex"
         ? saveSharedPaperAccount({ data: { expectedRevision, account } })
